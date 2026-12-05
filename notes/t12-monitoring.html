@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>12 · System info &amp; monitoring</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t12">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 12</div>
+<h1>System info &amp; monitoring</h1>
+<p class="lead">How full is the disk? How much RAM is free? When did the server last reboot? Ask Windows with CIM, compare the answers against limits, and raise an alert.</p>
+<div class="meta-row"><span class="pill">Topic 12</span><span class="pill grey">~40 min</span><span class="pill grey">Windows</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="../prereqs/p5-how-windows-runs.html">P5 (CIM / WMI)</a><a href="t05-json.html">05 JSON (config)</a><a href="t10-services.html">10 Services</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>Monitoring = <strong>measure</strong> → <strong>compare with a limit</strong> → <strong>act</strong> (log, alert, fix). <code>Get-CimInstance</code> does the measuring, a JSON file holds the limits, and your <code>if</code> does the rest.</p></div>
+
+<ul class="flow">
+  <li><span>Get-CimInstance</span></li>
+  <li><span>Convert units</span></li>
+  <li><span>Compare to limit</span></li>
+  <li class="here"><span>Log / alert / report</span></li>
+</ul>
+
+<h2 id="classes">The CIM classes admins use most</h2>
+<div class="table-wrap"><table>
+<tr><th>Class</th><th>Tells you</th><th>Key properties</th></tr>
+<tr><td><code>Win32_OperatingSystem</code></td><td>Windows, memory, last boot</td><td>Caption, Version, LastBootUpTime, FreePhysicalMemory, TotalVisibleMemorySize (both KB)</td></tr>
+<tr><td><code>Win32_ComputerSystem</code></td><td>The machine</td><td>Manufacturer, Model, TotalPhysicalMemory, Domain, UserName</td></tr>
+<tr><td><code>Win32_LogicalDisk</code></td><td>Drives</td><td>DeviceID, Size, FreeSpace (bytes), DriveType (3 = local disk)</td></tr>
+<tr><td><code>Win32_Processor</code></td><td>CPU</td><td>Name, NumberOfCores, LoadPercentage</td></tr>
+<tr><td><code>Win32_BIOS</code></td><td>Firmware</td><td>SerialNumber, Manufacturer</td></tr>
+<tr><td><code>Win32_NetworkAdapterConfiguration</code></td><td>Network</td><td>IPAddress, MACAddress, IPEnabled</td></tr>
+</table></div>
+<div class="callout note"><span class="ct">CIM vs WMI</span><code>Get-WmiObject</code> is the old 5.1-only command. Use <strong><code>Get-CimInstance</code></strong>: same classes, works in PowerShell 7, and uses WinRM for remote machines.</div>
+
+<h2 id="os">Operating system and uptime</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$os = Get-CimInstance Win32_OperatingSystem
+$os | Select-Object Caption, Version, LastBootUpTime
+$uptime = (Get-Date) - $os.LastBootUpTime
+'Up for {0} days {1} hours' -f $uptime.Days, $uptime.Hours</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Caption                  Version    LastBootUpTime
+-------                  -------    --------------
+Microsoft Windows 11 Pro 10.0.26100 01-12-2026 09:12:40
+
+Up for 4 days 1 hours</pre></div>
+
+<h2 id="memory">Memory</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$totalGB = $os.TotalVisibleMemorySize / 1MB          # KB → GB
+$freeGB  = $os.FreePhysicalMemory / 1MB
+[pscustomobject]@{
+    TotalGB     = [math]::Round($totalGB, 1)
+    FreeGB      = [math]::Round($freeGB, 1)
+    FreePercent = [math]::Round($freeGB / $totalGB * 100)
+}</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>TotalGB FreeGB FreePercent
+------- ------ -----------
+   15.7    6.2          39</pre></div>
+<div class="callout warn"><span class="ct">Units trap</span>These two memory properties are in <strong>KB</strong>, so <code>/ 1MB</code> gives GB. Disk sizes are in <strong>bytes</strong>, so use <code>/ 1GB</code>.</div>
+
+<h2 id="disk">Disks</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-CimInstance Win32_LogicalDisk -Filter 'DriveType = 3' |
+    Select-Object DeviceID,
+        @{ n = 'SizeGB';      e = { [math]::Round($_.Size / 1GB, 1) } },
+        @{ n = 'FreeGB';      e = { [math]::Round($_.FreeSpace / 1GB, 1) } },
+        @{ n = 'FreePercent'; e = { [math]::Round($_.FreeSpace / $_.Size * 100) } }</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>DeviceID SizeGB FreeGB FreePercent
+-------- ------ ------ -----------
+C:        475.8   61.3          13
+D:        931.5  402.7          43</pre></div>
+<p><code>-Filter</code> is done by Windows (fast). It uses WQL syntax: <code>=</code>, <code>AND</code>, quotes around text.</p>
+
+<h2 id="cpu">CPU load: Get-Counter</h2>
+<p>Performance counters give live numbers, the same ones as Performance Monitor.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 1 -MaxSamples 3 |
+    ForEach-Object { [math]::Round($_.CounterSamples[0].CookedValue, 1) }</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>7.3
+22.8
+11.4</pre></div>
+<div class="table-wrap"><table>
+<tr><th>Counter</th><th>Measures</th></tr>
+<tr><td><code>\Processor(_Total)\% Processor Time</code></td><td>CPU busy %</td></tr>
+<tr><td><code>\Memory\Available MBytes</code></td><td>Free RAM</td></tr>
+<tr><td><code>\LogicalDisk(C:)\% Free Space</code></td><td>Disk free %</td></tr>
+<tr><td><code>\Network Interface(*)\Bytes Total/sec</code></td><td>Network traffic</td></tr>
+</table></div>
+
+<h2 id="all">Quick inventory: Get-ComputerInfo</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-ComputerInfo -Property CsName, OsName, CsManufacturer, CsModel, BiosSeralNumber</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>CsName          : LAB-PC07
+OsName          : Microsoft Windows 11 Pro
+CsManufacturer  : LENOVO
+CsModel         : 20XW00A1IG
+BiosSeralNumber : PF3ABC12</pre></div>
+<p>Yes, <code>BiosSeralNumber</code> is misspelt in PowerShell itself.</p>
+
+<h2 id="threshold">Compare with limits</h2>
+<p>Keep limits in <code>datasets/monitor.json</code> (topic 05). Return an object per check so the result can be logged, exported or e-mailed.</p>
+<div class="code"><div class="code-head">powershell · check-disks.ps1</div><pre><code class="language-powershell">$cfg   = Get-Content datasets/monitor.json -Raw | ConvertFrom-Json
+$limit = $cfg.Thresholds.DiskFreePercent              # 15
+
+Get-CimInstance Win32_LogicalDisk -Filter 'DriveType = 3' | ForEach-Object {
+    $free = [math]::Round($_.FreeSpace / $_.Size * 100)
+    [pscustomobject]@{
+        Check  = "Disk $($_.DeviceID)"
+        Value  = "$free% free"
+        Status = if ($free -lt $limit) { 'ALERT' } else { 'OK' }
+    }
+}</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Check   Value     Status
+-----   -----     ------
+Disk C: 13% free  ALERT
+Disk D: 43% free  OK</pre></div>
+
+<h2 id="report">Turn results into an HTML report</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$results = .\check-disks.ps1
+$css = '&lt;style&gt;body{font-family:Segoe UI} td,th{padding:4px 10px;border:1px solid #ccc}&lt;/style&gt;'
+$results | ConvertTo-Html -Title 'Health report' -PreContent "&lt;h1&gt;$env:COMPUTERNAME&lt;/h1&gt;" -Head $css |
+    Set-Content report.html
+Invoke-Item report.html</code></pre></div>
+
+<h2 id="remote">Ask other machines</h2>
+<p>CIM can query remote computers over WinRM (topic 16) with <code>-ComputerName</code>:</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-CimInstance Win32_OperatingSystem -ComputerName web01, web02 |
+    Select-Object PSComputerName, Caption, LastBootUpTime</code></pre></div>
+
+<h2 id="linux">Linux / macOS equivalents</h2>
+<div class="code"><div class="code-head">powershell · any OS</div><pre><code class="language-powershell">Get-PSDrive -PSProvider FileSystem | Select-Object Name, Root,
+    @{ n = 'FreeGB'; e = { [math]::Round($_.Free / 1GB, 1) } }</code></pre></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> The 2 AM disk-full outage</h3>
+<p>Last month the database server's disk filled at 2 AM and the portal went down. Now a scheduled task (topic 15) runs the check every 30 minutes. Below 15% free, it writes to the event log and e-mails the on-call admin, so the team acts <em>before</em> the outage. <a href="../labs/lab05-health-check.html">Lab 5</a> builds the full health check.</p>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Print your PC's manufacturer and model.</li>
+  <li>Print the free percentage of the C: drive.</li>
+  <li>Print how many hours the PC has been up.</li>
+  <li>Take 5 CPU samples, one per second, and show the average.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer, Model
+$c = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID = 'C:'"
+[math]::Round($c.FreeSpace / $c.Size * 100)
+[math]::Round(((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalHours)
+(Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 1 -MaxSamples 5).CounterSamples |
+    Measure-Object CookedValue -Average</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li><code>Get-CimInstance ClassName [-Filter] [-ComputerName]</code>.</li>
+  <li>OS memory in KB (<code>/1MB</code> → GB); disk in bytes (<code>/1GB</code>).</li>
+  <li><code>Get-Counter</code> for live CPU, memory, disk, network.</li>
+  <li>Measure → compare with JSON limits → output objects → log/report.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>Why use <code>Get-CimInstance</code> instead of <code>Get-WmiObject</code>?</strong> <code>Get-WmiObject</code> is legacy and missing from PowerShell 7. <code>Get-CimInstance</code> queries the same WMI classes, works in 5.1 and 7, and uses the standard WS-Man (WinRM) protocol for remote computers, which is firewall-friendly.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

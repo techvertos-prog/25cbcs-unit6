@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>02 · Advanced functions &amp; validation</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t02">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 02</div>
+<h1>Advanced functions &amp; validation</h1>
+<p class="lead">Add one line, <code>[CmdletBinding()]</code>, and your function behaves like a real cmdlet: it gets <code>-Verbose</code>, <code>-WhatIf</code> and input checking for free.</p>
+<div class="meta-row"><span class="pill">Topic 02</span><span class="pill grey">~40 min</span><span class="pill grey">Any OS</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="t01-modules.html">01 Modules</a><a href="../prereqs/p2-lab-setup.html">P2 (-WhatIf)</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p><strong>Reject bad input at the door.</strong> Validation attributes check every parameter <em>before</em> your code runs, so the body never has to deal with a wrong department or a negative age.</p></div>
+
+<h2 id="basic-vs-adv">Basic vs advanced</h2>
+<div class="table-wrap"><table>
+<tr><th></th><th>Basic function (Unit 5)</th><th>Advanced function</th></tr>
+<tr><td>Starts with</td><td><code>param(...)</code></td><td><code>[CmdletBinding()]</code> then <code>param(...)</code></td></tr>
+<tr><td><code>-Verbose</code>, <code>-ErrorAction</code></td><td>✘</td><td>✔ automatic</td></tr>
+<tr><td><code>-WhatIf</code>, <code>-Confirm</code></td><td>✘</td><td>✔ with <code>SupportsShouldProcess</code></td></tr>
+<tr><td>Input checks</td><td>Your own <code>if</code> statements</td><td>Validation attributes</td></tr>
+<tr><td>Pipeline</td><td>Basic</td><td><code>begin</code> / <code>process</code> / <code>end</code></td></tr>
+</table></div>
+
+<h2 id="skeleton">The skeleton</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">function Verb-Noun {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Name
+    )
+    Write-Verbose "Working on $Name"
+    "Done: $Name"
+}</code></pre></div>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">Verb-Noun -Name web01
+Verb-Noun -Name web01 -Verbose</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Done: web01
+VERBOSE: Working on web01
+Done: web01</pre></div>
+<p><code>Write-Verbose</code> messages stay hidden unless the caller adds <code>-Verbose</code>. Use them for "what am I doing now" notes.</p>
+
+<h2 id="validate">Validation attributes</h2>
+<p>Put them above the parameter, after <code>[Parameter()]</code>.</p>
+<div class="table-wrap"><table>
+<tr><th>Attribute</th><th>Rule</th><th>Example</th></tr>
+<tr><td><code>[ValidateSet('IT','HR')]</code></td><td>Must be one of a list (and gives <kbd>Tab</kbd> completion!)</td><td>Department</td></tr>
+<tr><td><code>[ValidateRange(18,65)]</code></td><td>Number between min and max</td><td>Age, port</td></tr>
+<tr><td><code>[ValidateLength(8,64)]</code></td><td>Text length between min and max</td><td>Password</td></tr>
+<tr><td><code>[ValidatePattern('^[a-z]+\.[a-z]+$')]</code></td><td>Must match a regex</td><td>Username <code>first.last</code></td></tr>
+<tr><td><code>[ValidateScript({ Test-Path $_ })]</code></td><td>Your own test returns <code>$true</code></td><td>Path exists</td></tr>
+<tr><td><code>[ValidateNotNullOrEmpty()]</code></td><td>Not blank</td><td>City</td></tr>
+<tr><td><code>[ValidateCount(1,10)]</code></td><td>Array has 1–10 items</td><td>Server list</td></tr>
+</table></div>
+
+<h3 id="example">All of them in one function</h3>
+<div class="code"><div class="code-head">powershell · New-LabUser</div><pre><code class="language-powershell">function New-LabUser {
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)]
+        [ValidatePattern('^[a-z]+\.[a-z]+$')]
+        [string]$Username,
+
+        [ValidateSet('IT', 'HR', 'Finance', 'Sales')]
+        [string]$Department = 'IT',
+
+        [ValidateRange(18, 65)]
+        [int]$Age = 25,
+
+        [ValidateNotNullOrEmpty()]
+        [string]$City = 'Pune',
+
+        [ValidateScript({ Test-Path $_ })]
+        [string]$HomeFolder = '.'
+    )
+    Write-Verbose "Creating $Username in $Department"
+    if ($PSCmdlet.ShouldProcess($Username, 'Create lab user')) {
+        "Created $Username ($Department, $City)"
+    }
+}</code></pre></div>
+
+<h3 id="good-bad">Good and bad input</h3>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">New-LabUser -Username aarav.sharma -Department HR
+New-LabUser -Username Aarav
+New-LabUser -Username aarav.sharma -Department Admin
+New-LabUser -Username aarav.sharma -Age 12
+New-LabUser -Username aarav.sharma -HomeFolder C:\nope</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Created aarav.sharma (HR, Pune)
+New-LabUser: Cannot validate argument on parameter 'Username'. The argument "Aarav" does not match
+the "^[a-z]+\.[a-z]+$" pattern. Supply an argument that matches "^[a-z]+\.[a-z]+$" and try the command again.
+New-LabUser: Cannot validate argument on parameter 'Department'. The argument "Admin" does not belong
+to the set "IT,HR,Finance,Sales" specified by the ValidateSet attribute. ...
+New-LabUser: Cannot validate argument on parameter 'Age'. The 12 argument is less than the minimum
+allowed range of 18. ...
+New-LabUser: Cannot validate argument on parameter 'HomeFolder'. The " Test-Path $_ " validation script
+for the argument with value "C:\nope" did not return a result of True. ...</pre></div>
+<div class="callout tip"><span class="ct">Friendlier messages</span>In PowerShell 7, add <code>ErrorMessage</code>: <code>[ValidatePattern('^[a-z]+\.[a-z]+$', ErrorMessage = 'Use first.last in lower case')]</code>.</div>
+
+<h2 id="whatif">-WhatIf for your own function</h2>
+<p><code>SupportsShouldProcess</code> + <code>if ($PSCmdlet.ShouldProcess(target, action))</code> around the risky part. That's all.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">New-LabUser -Username priya.nair -WhatIf
+New-LabUser -Username priya.nair -Confirm</code></pre></div>
+<div class="output"><div class="out-head">output · you answer Y</div><pre>What if: Performing the operation "Create lab user" on target "priya.nair".
+
+Confirm
+Are you sure you want to perform this action?
+Performing the operation "Create lab user" on target "priya.nair".
+[Y] Yes  [A] Yes to All  [N] No  [L] No to All  [S] Suspend  [?] Help (default is "Y"): Y
+Created priya.nair (IT, Pune)</pre></div>
+<p>Even better: cmdlets called <em>inside</em> your function (<code>Remove-Item</code>, <code>New-LocalUser</code>…) inherit your <code>-WhatIf</code> automatically.</p>
+
+<h2 id="pipeline">Pipeline input: begin, process, end</h2>
+<ul class="flow">
+  <li><span>begin: once, before</span></li>
+  <li><span>process: once per item</span></li>
+  <li class="here"><span>end: once, after</span></li>
+</ul>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">function Get-NameLength {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory, ValueFromPipeline)]
+        [string]$Name
+    )
+    begin   { $count = 0 }
+    process { $count++; [pscustomobject]@{ Name = $Name; Length = $Name.Length } }
+    end     { Write-Verbose "Processed $count names" }
+}
+'web01', 'db01' | Get-NameLength -Verbose</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>VERBOSE: Processed 2 names
+Name  Length
+----  ------
+web01      5
+db01       4</pre></div>
+<p>The VERBOSE line appears first because the table is drawn a moment later. The objects were still made in order.</p>
+<p><code>ValueFromPipelineByPropertyName</code> instead matches a <em>property</em> of the incoming object, so <code>Import-Csv users.csv | New-LabUser</code> fills <code>-Username</code> from a <code>Username</code> column.</p>
+
+<h2 id="help">Comment-based help</h2>
+<p>Put a help block at the top of the function, and <code>Get-Help New-LabUser -Examples</code> works like it does for real cmdlets.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">function New-LabUser {
+    &lt;#
+    .SYNOPSIS
+    Creates a lab user account.
+    .EXAMPLE
+    New-LabUser -Username aarav.sharma -Department IT
+    #&gt;
+    [CmdletBinding(SupportsShouldProcess)]
+    param( ... )
+}</code></pre></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Stop typos before they reach production</h3>
+<p>A junior admin types <code>-Department Fiance</code> and creates 30 users in a department that does not exist. With <code>[ValidateSet('IT','HR','Finance','Sales')]</code> the command fails <strong>before</strong> anything is created, and <kbd>Tab</kbd> completes the right spelling. With <code>SupportsShouldProcess</code>, they can also run the whole batch with <code>-WhatIf</code> first.</p>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Write <code>Set-Port</code> with a <code>[ValidateRange(1,65535)][int]$Port</code>. Try 80 and 70000.</li>
+  <li>Write <code>Get-Env</code> with <code>[ValidateSet('Dev','Test','Prod')]</code>. Press <kbd>Tab</kbd> after <code>-Name </code>.</li>
+  <li>Add <code>SupportsShouldProcess</code> to a <code>Remove-Temp</code> function that deletes <code>*.tmp</code> files. Run it with <code>-WhatIf</code>.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">function Set-Port { [CmdletBinding()] param([ValidateRange(1,65535)][int]$Port) "Port set to $Port" }
+Set-Port 80          # Port set to 80
+Set-Port 70000       # error: greater than the maximum allowed range of 65535
+
+function Get-Env { [CmdletBinding()] param([ValidateSet('Dev','Test','Prod')][string]$Name) "Env: $Name" }
+
+function Remove-Temp {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([string]$Path = '.')
+    Get-ChildItem $Path -Filter *.tmp | Remove-Item     # inherits -WhatIf
+}
+Remove-Temp -WhatIf</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li><code>[CmdletBinding()]</code> makes a function advanced: <code>-Verbose</code>, <code>-ErrorAction</code> and more.</li>
+  <li>Validate with <code>ValidateSet</code>, <code>Range</code>, <code>Length</code>, <code>Pattern</code>, <code>Script</code>, <code>NotNullOrEmpty</code>.</li>
+  <li><code>SupportsShouldProcess</code> + <code>$PSCmdlet.ShouldProcess()</code> → <code>-WhatIf</code> / <code>-Confirm</code>.</li>
+  <li><code>begin</code> / <code>process</code> / <code>end</code> for pipeline input.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>What does <code>[CmdletBinding()]</code> add to a function?</strong> It makes the function an advanced function that behaves like a compiled cmdlet. It gets the common parameters (<code>-Verbose</code>, <code>-Debug</code>, <code>-ErrorAction</code>…), the <code>$PSCmdlet</code> variable, and, with <code>SupportsShouldProcess</code>, <code>-WhatIf</code> and <code>-Confirm</code>.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

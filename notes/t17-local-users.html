@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>17 · Local users &amp; groups</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t17">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 17</div>
+<h1>Local users &amp; groups</h1>
+<p class="lead">Every Windows PC has its own list of accounts. Learn user management here, on one machine with no domain needed. Active Directory (topic 18) uses the same ideas at scale.</p>
+<div class="meta-row"><span class="pill">Topic 17</span><span class="pill grey">~30 min</span><span class="pill grey">Windows · admin</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="../prereqs/p6-networks-domains.html">P6 Credentials &amp; SecureString</a><a href="t04-csv.html">04 CSV files</a><a href="t02-advanced-functions.html">02 Validation</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>The user lifecycle is <strong>create → change → disable → delete</strong>, plus <strong>add to / remove from groups</strong>. Each step has a <code>*-LocalUser</code> or <code>*-LocalGroupMember</code> cmdlet.</p></div>
+
+<ul class="flow">
+  <li><span>New-LocalUser</span></li>
+  <li><span>Add-LocalGroupMember</span></li>
+  <li><span>Set-LocalUser</span></li>
+  <li><span>Disable-LocalUser</span></li>
+  <li class="here"><span>Remove-LocalUser</span></li>
+</ul>
+
+<h2 id="see">See users and groups</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-LocalUser
+Get-LocalGroup | Select-Object -First 5 Name
+Get-LocalGroupMember -Group Administrators</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Name               Enabled Description
+----               ------- -----------
+Administrator      False   Built-in account for administering the computer/domain
+DefaultAccount     False   A user account managed by the system.
+Guest              False   Built-in account for guest access to the computer/domain
+you                True
+
+Name
+----
+Administrators
+Backup Operators
+Guests
+Remote Desktop Users
+Users
+
+ObjectClass Name                PrincipalSource
+----------- ----                ---------------
+User        LAB-PC07\you        Local</pre></div>
+
+<h2 id="create">Create a user</h2>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">$pw = Read-Host 'Password for labuser1' -AsSecureString
+New-LocalUser -Name 'labuser1' -Password $pw -FullName 'Lab User One' `
+    -Description 'CBCS lab account' -PasswordNeverExpires:$false</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Password for labuser1: ********
+
+Name     Enabled Description
+----     ------- -----------
+labuser1 True    CBCS lab account</pre></div>
+<div class="callout note"><span class="ct">Password rules</span>Windows checks the password policy (length, complexity). A weak password gives <em>"The password does not meet the password policy requirements"</em>.</div>
+
+<h2 id="groups">Groups</h2>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">New-LocalGroup -Name 'LabStudents' -Description 'CBCS lab students'
+Add-LocalGroupMember -Group 'LabStudents' -Member 'labuser1'
+Add-LocalGroupMember -Group 'Remote Desktop Users' -Member 'labuser1'
+Get-LocalGroupMember -Group 'LabStudents'</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>ObjectClass Name               PrincipalSource
+----------- ----               ---------------
+User        LAB-PC07\labuser1  Local</pre></div>
+<div class="callout tip"><span class="ct">Groups, not users</span>Give permissions to <strong>groups</strong>, then add users to them. When someone changes role, you move them between groups instead of fixing 20 folder permissions.</div>
+
+<h2 id="change">Change, disable, delete</h2>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">Set-LocalUser     -Name labuser1 -Description 'Moved to HR lab'
+Set-LocalUser     -Name labuser1 -Password (Read-Host 'New password' -AsSecureString)   # reset
+Disable-LocalUser -Name labuser1                    # can't log on, but kept
+Get-LocalUser labuser1 | Select-Object Name, Enabled, LastLogon, PasswordLastSet
+Remove-LocalGroupMember -Group 'LabStudents' -Member labuser1
+Remove-LocalUser  -Name labuser1 -WhatIf</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Name     Enabled LastLogon PasswordLastSet
+----     ------- --------- ---------------
+labuser1 False             05-12-2026 11:20:41
+
+What if: Performing the operation "Remove local user" on target "labuser1".</pre></div>
+<div class="callout warn"><span class="ct">Disable first, delete later</span>Deleting a user can't be undone, and files they owned show as an unknown SID. Companies disable leavers at once and delete after 30–90 days.</div>
+
+<h2 id="bulk">Bulk create from CSV</h2>
+<p>Here CSV (topic 04), validation and error handling come together.</p>
+<div class="code"><div class="code-head">powershell · admin · bulk-local.ps1</div><pre><code class="language-powershell">$pw = ConvertTo-SecureString 'Lab@12345' -AsPlainText -Force      # lab ONLY
+if (-not (Get-LocalGroup -Name LabStudents -ErrorAction SilentlyContinue)) {
+    New-LocalGroup -Name LabStudents | Out-Null
+}
+
+foreach ($u in Import-Csv datasets/new_users.csv) {
+    $name = ('lab' + $u.FirstName).ToLower()          # labaarav, labpriya …
+    if (Get-LocalUser -Name $name -ErrorAction SilentlyContinue) {
+        Write-Host "SKIP    $name already exists" -ForegroundColor Yellow
+        continue
+    }
+    try {
+        New-LocalUser -Name $name -Password $pw -FullName "$($u.FirstName) $($u.LastName)" `
+            -Description $u.Department -ErrorAction Stop | Out-Null
+        Add-LocalGroupMember -Group LabStudents -Member $name
+        Write-Host "CREATED $name" -ForegroundColor Green
+    }
+    catch {
+        Write-Host "FAILED  $name  $($_.Exception.Message)" -ForegroundColor Red
+    }
+}</code></pre></div>
+<div class="output"><div class="out-head">output · first run, then second run</div><pre>CREATED labaarav
+CREATED labpriya
+...
+CREATED labananya
+
+SKIP    labaarav already exists
+SKIP    labpriya already exists
+...</pre></div>
+<p>Checking "already exists?" first makes the script <strong>safe to re-run</strong>. This is called <em>idempotent</em> (topic 19).</p>
+<div class="callout note"><span class="ct">Local username limit</span>Local usernames can have at most 20 characters, so <code>lab</code> + first name is used here. AD (topic 18) uses <code>first.last</code>.</div>
+
+<h3 id="cleanup">Clean up the lab users</h3>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">Get-LocalUser -Name 'lab*' | Remove-LocalUser -WhatIf
+Get-LocalUser -Name 'lab*' | Remove-LocalUser
+Remove-LocalGroup -Name LabStudents</code></pre></div>
+<p>This is why every lab object gets the <code>lab</code> prefix (P2).</p>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Exam-hall PCs</h3>
+<p>Before each exam, 40 lab PCs need a fresh <code>examuser</code> with a new password, and the old one must be removed. Combined with remoting (topic 16), one script does all 40 PCs in a minute:</p>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">$pw = Read-Host 'Exam password' -AsSecureString
+Invoke-Command -ComputerName (Get-Content labpcs.txt) -ScriptBlock {
+    Remove-LocalUser -Name examuser -ErrorAction SilentlyContinue
+    New-LocalUser -Name examuser -Password $using:pw -AccountNeverExpires | Out-Null
+    "$env:COMPUTERNAME ready"
+}</code></pre></div>
+</div>
+
+<h2 id="try">Try it (admin, VM)</h2>
+<ol class="steps">
+  <li>Create <code>labtest</code> with a password you type in.</li>
+  <li>Add it to a new group <code>LabTesters</code>.</li>
+  <li>Disable it and show <code>Enabled</code>.</li>
+  <li>Delete the user and the group.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">New-LocalUser -Name labtest -Password (Read-Host -AsSecureString 'pw')
+New-LocalGroup -Name LabTesters; Add-LocalGroupMember -Group LabTesters -Member labtest
+Disable-LocalUser labtest; (Get-LocalUser labtest).Enabled      # False
+Remove-LocalUser labtest; Remove-LocalGroup LabTesters</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li><code>Get/New/Set/Disable/Enable/Remove-LocalUser</code>.</li>
+  <li><code>New-LocalGroup</code>, <code>Add/Remove/Get-LocalGroupMember</code>.</li>
+  <li>Passwords as SecureString; never plain text in real scripts.</li>
+  <li>Check "exists?" before creating, so the script can safely run again.</li>
+  <li>Disable leavers first; delete later.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>Why do admins assign permissions to groups instead of individual users?</strong> When a user joins, leaves or changes role, you only change their group memberships. Permissions on files, folders and apps stay the same, which makes management faster and less error-prone.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>14 · Background jobs</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t14">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 14</div>
+<h1>Background jobs</h1>
+<p class="lead">Some work is slow: checking 50 servers, copying big files. A job runs it in the background so your console stays free. Several jobs can run side by side.</p>
+<div class="meta-row"><span class="pill">Topic 14</span><span class="pill grey">~35 min</span><span class="pill grey">Any OS</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="t09-processes.html">09 Processes</a><a href="t02-advanced-functions.html">02 Advanced functions</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>A job is <strong>fire and collect</strong>: <code>Start-Job</code> fires it, then <code>Wait-Job</code> and <code>Receive-Job</code> collect the result. A job runs in a <strong>separate</strong> PowerShell, so it cannot see your variables unless you pass them in.</p></div>
+
+<h2 id="life">The life of a job</h2>
+<ul class="flow">
+  <li><span>Start-Job</span></li>
+  <li><span>Running</span></li>
+  <li><span>Completed / Failed</span></li>
+  <li><span>Receive-Job</span></li>
+  <li class="here"><span>Remove-Job</span></li>
+</ul>
+<div class="table-wrap"><table>
+<tr><th>Cmdlet</th><th>Does</th></tr>
+<tr><td><code>Start-Job { … }</code></td><td>Run a script block in the background.</td></tr>
+<tr><td><code>Get-Job</code></td><td>List jobs and their State.</td></tr>
+<tr><td><code>Wait-Job</code></td><td>Pause until done (optional <code>-Timeout</code>).</td></tr>
+<tr><td><code>Receive-Job</code></td><td>Collect the output (once!).</td></tr>
+<tr><td><code>Stop-Job</code></td><td>Cancel a running job.</td></tr>
+<tr><td><code>Remove-Job</code></td><td>Delete the finished job from the list.</td></tr>
+</table></div>
+
+<h2 id="first">Your first job</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$job = Start-Job -Name SlowCount -ScriptBlock {
+    1..3 | ForEach-Object { Start-Sleep 1; "Step $_" }
+}
+Get-Job</code></pre></div>
+<div class="output"><div class="out-head">output · straight away</div><pre>Id  Name       PSJobTypeName   State     HasMoreData   Location    Command
+--  ----       -------------   -----     -----------   --------    -------
+1   SlowCount  BackgroundJob   Running   True          localhost   1..3 | ForEach-Object {…</pre></div>
+<p>The prompt came back at once. The job carries on by itself.</p>
+<div class="code"><div class="code-head">powershell · a few seconds later</div><pre><code class="language-powershell">Wait-Job $job | Out-Null
+Receive-Job $job
+Receive-Job $job        # again?
+Remove-Job $job</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Step 1
+Step 2
+Step 3</pre></div>
+<div class="callout warn"><span class="ct">Receive once</span>The second <code>Receive-Job</code> printed <strong>nothing</strong>: results are handed over only once. Save them: <code>$out = Receive-Job $job</code>, or use <code>-Keep</code>.</div>
+<div class="callout tip"><span class="ct">Shortcut</span><code>Receive-Job $job -Wait -AutoRemoveJob</code> waits, collects and removes in one line.</div>
+
+<h2 id="vars">Passing your variables in</h2>
+<p>The job is a separate PowerShell process. Your <code>$folder</code> does not exist there.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$folder = 'datasets'
+
+# Way 1: -ArgumentList + param()
+$j1 = Start-Job { param($f) (Get-ChildItem $f -File).Count } -ArgumentList $folder
+
+# Way 2: $using:  (simpler)
+$j2 = Start-Job { (Get-ChildItem $using:folder -File).Count }
+
+Receive-Job $j1, $j2 -Wait -AutoRemoveJob</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>7
+7</pre></div>
+<div class="callout note"><span class="ct">Where does a job start?</span>In PowerShell 7 a job starts in your current folder. Windows PowerShell 5.1 starts it in your <em>Documents</em> folder, so pass full paths to be safe.</div>
+
+<h2 id="many">Many jobs at once</h2>
+<p>Three checks of 2 seconds each take 6 seconds one after another. As jobs, they take about 2 seconds.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$servers = 'web01', 'web02', 'db01'
+$jobs = foreach ($s in $servers) {
+    Start-Job -Name $s -ScriptBlock { Start-Sleep 2; "$using:s checked" }
+}
+$jobs | Wait-Job | Receive-Job
+$jobs | Remove-Job</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>web01 checked
+web02 checked
+db01 checked</pre></div>
+
+<h2 id="kinds">Three kinds of parallel work</h2>
+<div class="table-wrap"><table>
+<tr><th>Kind</th><th>Command</th><th>Runs in</th><th>Use when</th></tr>
+<tr><td>Background job</td><td><code>Start-Job</code></td><td>A new process (slow to start, ~1 s)</td><td>Long, independent tasks; works in 5.1</td></tr>
+<tr><td>Thread job</td><td><code>Start-ThreadJob</code></td><td>A thread in your process (fast)</td><td>Many short tasks (PS 7; 5.1 needs the ThreadJob module)</td></tr>
+<tr><td>Parallel loop</td><td><code>ForEach-Object -Parallel</code></td><td>Threads, waits for all</td><td>"Do this for each item, at the same time" (PS 7 only)</td></tr>
+</table></div>
+<div class="code"><div class="code-head">powershell · PowerShell 7</div><pre><code class="language-powershell">$sw = [Diagnostics.Stopwatch]::StartNew()
+'web01', 'web02', 'db01' | ForEach-Object -Parallel {
+    Start-Sleep 2
+    "$_ checked"
+} -ThrottleLimit 3
+'Took {0:N1} s' -f $sw.Elapsed.TotalSeconds</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>web01 checked
+web02 checked
+db01 checked
+Took 2.0 s</pre></div>
+<p><code>-ThrottleLimit</code> caps how many run at once (default 5), so 500 servers don't overload your PC.</p>
+
+<h2 id="errors">When a job fails</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$bad = Start-Job { Get-Item C:\nope -ErrorAction Stop }
+Wait-Job $bad | Out-Null
+$bad | Select-Object Name, State
+$bad.ChildJobs[0].JobStateInfo.Reason.Message</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Name  State
+----  -----
+Job5  Failed
+
+Cannot find path 'C:\nope' because it does not exist.</pre></div>
+<p>Always check <code>State</code>. A Failed job's error is not printed until you ask for it.</p>
+
+<h2 id="remote-jobs">Jobs on remote machines</h2>
+<p><code>Invoke-Command -AsJob</code> (topic 16) runs a command on many servers as one job. The same <code>Wait</code>/<code>Receive</code> pattern collects the results.</p>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Morning check of 40 servers</h3>
+<p>Your morning ping-and-disk check runs one server at a time and takes 8 minutes. With <code>ForEach-Object -Parallel -ThrottleLimit 10</code> it finishes in under a minute. Each server's result is an object, so the final table is sorted, exported and e-mailed as before. <a href="../labs/lab07-jobs-schedule.html">Lab 7</a> builds it.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Import-Csv datasets/servers.csv | ForEach-Object -Parallel {
+    [pscustomobject]@{
+        Server = $_.Name
+        Online = Test-Connection $_.Name -Count 1 -Quiet -TimeoutSeconds 1
+    }
+} -ThrottleLimit 10</code></pre></div>
+<div class="output"><div class="out-head">output · in the lab only localhost answers; order may vary</div><pre>Server    Online
+------    ------
+localhost   True
+web01      False
+web02      False
+db01       False
+app01      False</pre></div>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Start a job that sleeps 5 seconds then prints the date. Check <code>Get-Job</code> straight away, then collect it.</li>
+  <li>Pass the number 7 into a job and get it to return 7 × 7.</li>
+  <li>Start a <code>Start-Sleep 60</code> job and cancel it.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$j = Start-Job { Start-Sleep 5; Get-Date }; Get-Job; Receive-Job $j -Wait -AutoRemoveJob
+$n = 7; Receive-Job (Start-Job { $using:n * $using:n }) -Wait -AutoRemoveJob     # 49
+$t = Start-Job { Start-Sleep 60 }; Stop-Job $t; Remove-Job $t</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li><code>Start-Job</code> → <code>Get-Job</code> → <code>Wait-Job</code> → <code>Receive-Job</code> → <code>Remove-Job</code>.</li>
+  <li>Results are received once; save them.</li>
+  <li>Pass data with <code>$using:var</code> or <code>-ArgumentList</code>.</li>
+  <li>PS 7: <code>Start-ThreadJob</code> and <code>ForEach-Object -Parallel</code> are faster.</li>
+  <li>Check <code>State</code> for <code>Failed</code>.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>Why can't a background job see the variables of the session that started it?</strong> <code>Start-Job</code> runs the script block in a separate PowerShell process with its own memory. Values must be passed in explicitly with <code>-ArgumentList</code> or the <code>$using:</code> scope modifier.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

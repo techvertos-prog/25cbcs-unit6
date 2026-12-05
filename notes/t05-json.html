@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>05 · JSON files</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t05">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 05</div>
+<h1>JSON files</h1>
+<p class="lead">JSON is the language of config files and web APIs. Read it into an object, change it with a dot, and write it back.</p>
+<div class="meta-row"><span class="pill">Topic 05</span><span class="pill grey">~35 min</span><span class="pill grey">Any OS</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="../prereqs/p4-data-formats.html">P4 CSV, JSON &amp; XML</a><a href="t04-csv.html">04 CSV files</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>Read: <code>Get-Content -Raw | ConvertFrom-Json</code>. Write: <code>ConvertTo-Json -Depth 5 | Set-Content</code>. Keep your script's <strong>settings</strong> in JSON, not hard-coded in the script.</p></div>
+
+<ul class="flow">
+  <li><span>monitor.json</span></li>
+  <li><span>ConvertFrom-Json</span></li>
+  <li><span>$cfg.Thresholds…</span></li>
+  <li><span>ConvertTo-Json</span></li>
+  <li class="here"><span>Set-Content</span></li>
+</ul>
+
+<h2 id="read">Read a JSON file</h2>
+<div class="dataset short"><div class="ds-head"><span class="ds-name">datasets/monitor.json</span></div><pre><code class="language-json">{
+  "Services": ["Spooler", "W32Time", "BITS", "WinRM"],
+  "WatchProcesses": ["explorer", "pwsh"],
+  "Thresholds": {
+    "DiskFreePercent": 15,
+    "MemoryFreePercent": 10,
+    "TopProcesses": 5
+  },
+  "ReportFolder": "reports",
+  "LogFile": "logs/monitor.log"
+}</code></pre></div>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$cfg = Get-Content datasets/monitor.json -Raw | ConvertFrom-Json
+$cfg.Services
+$cfg.Thresholds.DiskFreePercent
+$cfg.Thresholds.DiskFreePercent.GetType().Name</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Spooler
+W32Time
+BITS
+WinRM
+15
+Int64</pre></div>
+<p>Unlike CSV, JSON keeps <strong>types</strong>: 15 is a number, <code>false</code> is a Boolean, <code>[ ]</code> is an array.</p>
+<div class="callout warn"><span class="ct">Don't forget -Raw</span>Without <code>-Raw</code>, Windows PowerShell 5.1 gets the file line by line and fails to parse it. Always use <code>-Raw</code>.</div>
+
+<div class="table-wrap"><table>
+<tr><th>JSON</th><th>Becomes in PowerShell</th><th>Read with</th></tr>
+<tr><td><code>{ "a": 1 }</code></td><td><code>PSCustomObject</code></td><td><code>$x.a</code></td></tr>
+<tr><td><code>[ 1, 2 ]</code></td><td>Array</td><td><code>$x[0]</code>, <code>foreach</code></td></tr>
+<tr><td><code>"text"</code> / <code>15</code> / <code>true</code> / <code>null</code></td><td>string / Int64 / Boolean / <code>$null</code></td><td></td></tr>
+</table></div>
+
+<h2 id="change">Change and save</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$cfg.Thresholds.DiskFreePercent = 20                       # change a value
+$cfg.Services += 'Dhcp'                                    # add to a list
+$cfg | Add-Member -NotePropertyName Owner -NotePropertyValue 'sneha.iyer'   # new key
+$cfg | ConvertTo-Json -Depth 5 | Set-Content out/monitor.json
+Get-Content out/monitor.json</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>{
+  "Services": [
+    "Spooler",
+    "W32Time",
+    "BITS",
+    "WinRM",
+    "Dhcp"
+  ],
+  "WatchProcesses": [
+    "explorer",
+    "pwsh"
+  ],
+  "Thresholds": {
+    "DiskFreePercent": 20,
+    "MemoryFreePercent": 10,
+    "TopProcesses": 5
+  },
+  "ReportFolder": "reports",
+  "LogFile": "logs/monitor.log",
+  "Owner": "sneha.iyer"
+}</pre></div>
+
+<h2 id="depth">The -Depth trap</h2>
+<p><code>ConvertTo-Json</code> only goes <strong>2 levels deep</strong> by default. Deeper parts become useless text.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">[ordered]@{ L1 = [ordered]@{ L2 = [ordered]@{ L3 = [ordered]@{ L4 = 'deep' } } } } | ConvertTo-Json</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>WARNING: Resulting JSON is truncated as serialization has exceeded the set depth of 2.
+{
+  "L1": {
+    "L2": {
+      "L3": "System.Collections.Specialized.OrderedDictionary"
+    }
+  }
+}</pre></div>
+<div class="callout tip"><span class="ct">Rule of thumb</span>Always write <code>ConvertTo-Json -Depth 10</code> for config files. It costs nothing.</div>
+
+<h2 id="objects">Any objects → JSON</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Import-Csv datasets/servers.csv | Select-Object -First 2 | ConvertTo-Json
+Get-ChildItem datasets -File | Select-Object -First 2 Name, Length | ConvertTo-Json -Compress</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>[
+  {
+    "Name": "localhost",
+    "Role": "Lab",
+    "Environment": "Test",
+    "IP": "127.0.0.1"
+  },
+  {
+    "Name": "web01",
+    "Role": "Web",
+    "Environment": "Production",
+    "IP": "10.0.0.11"
+  }
+]
+[{"Name":"app.log","Length":1118},{"Name":"deploy.json","Length":167}]</pre></div>
+<p><code>-Compress</code> puts it on one line, which is handy for sending to an API or writing one log line.</p>
+
+<h2 id="api">JSON from the web: Invoke-RestMethod</h2>
+<p>Web APIs answer in JSON. <code>Invoke-RestMethod</code> converts it to objects for you, with no <code>ConvertFrom-Json</code> needed.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$repo = Invoke-RestMethod https://api.github.com/repos/PowerShell/PowerShell
+$repo | Select-Object full_name, stargazers_count, license</code></pre></div>
+<div class="output"><div class="out-head">output · sample, numbers change</div><pre>full_name             stargazers_count license
+---------             ---------------- -------
+PowerShell/PowerShell            47512 @{key=mit; name=MIT License; ...}</pre></div>
+
+<h2 id="extras">Handy extras</h2>
+<div class="table-wrap"><table>
+<tr><th>Need</th><th>Use</th></tr>
+<tr><td>Check a JSON string is valid</td><td><code>Test-Json -Json $text</code> → True/False (PS 7)</td></tr>
+<tr><td>Get a hashtable instead of an object</td><td><code>ConvertFrom-Json -AsHashtable</code> (PS 7)</td></tr>
+<tr><td>Keys with spaces or dashes</td><td><code>$x.'last-modified'</code></td></tr>
+<tr><td>Loop over all keys</td><td><code>$x.PSObject.Properties | ForEach-Object { $_.Name; $_.Value }</code></td></tr>
+</table></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> One script, three environments</h3>
+<p>Your monitoring script runs in Test and Production with different limits. Instead of editing the script, keep <code>monitor.test.json</code> and <code>monitor.prod.json</code>:</p>
+<div class="code"><div class="code-head">powershell · monitor.ps1</div><pre><code class="language-powershell">param([ValidateSet('test','prod')][string]$Env = 'test')
+$cfgPath = Join-Path $PSScriptRoot "monitor.$Env.json"
+$cfg     = Get-Content $cfgPath -Raw | ConvertFrom-Json
+"Checking $($cfg.Services.Count) services, disk limit $($cfg.Thresholds.DiskFreePercent)%"</code></pre></div>
+<p>A colleague can change a limit in the JSON without touching (or breaking) the code.</p>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Load <code>datasets/deploy.json</code> and print the <code>Version</code> and the number of <code>Targets</code>.</li>
+  <li>Change <code>KeepBackups</code> to 3 and save to <code>out/deploy.json</code>.</li>
+  <li>Turn <code>datasets/new_users.csv</code> into <code>out/new_users.json</code>.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$d = Get-Content datasets/deploy.json -Raw | ConvertFrom-Json
+$d.Version                 # 2.0.0
+$d.Targets.Count           # 2
+$d.KeepBackups = 3
+$d | ConvertTo-Json -Depth 5 | Set-Content out/deploy.json
+Import-Csv datasets/new_users.csv | ConvertTo-Json | Set-Content out/new_users.json</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li>Read: <code>Get-Content -Raw | ConvertFrom-Json</code>.</li>
+  <li>Write: <code>ConvertTo-Json -Depth 10 | Set-Content</code>.</li>
+  <li>JSON keeps types; CSV doesn't.</li>
+  <li><code>Invoke-RestMethod</code> = web JSON straight to objects.</li>
+  <li>Keep settings in JSON, logic in the script.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>Why use <code>-Depth</code> with <code>ConvertTo-Json</code>?</strong> By default only two levels of nesting are converted. Deeper objects are flattened to their type name, so data is lost silently (with only a warning in PowerShell 7). <code>-Depth</code> raises the limit.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

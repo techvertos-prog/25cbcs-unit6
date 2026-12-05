@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>06 · XML files</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t06">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 06</div>
+<h1>XML files</h1>
+<p class="lead">Older tools, <code>.config</code> files, exported scheduled tasks and Group Policy reports all use XML. Put <code>[xml]</code> in front of the text and walk it with dots.</p>
+<div class="meta-row"><span class="pill">Topic 06</span><span class="pill grey">~35 min</span><span class="pill grey">Any OS</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="../prereqs/p4-data-formats.html">P4 CSV, JSON &amp; XML</a><a href="t05-json.html">05 JSON files</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p><code>[xml]</code> turns text into an <strong>XML document</strong>. Elements and attributes both read with a dot (<code>$pc.Name</code>, <code>$pc.OS</code>). For searching, use <strong>XPath</strong> with <code>SelectNodes()</code>.</p></div>
+
+<h2 id="file">The practice file</h2>
+<div class="dataset"><div class="ds-head"><span class="ds-name">datasets/inventory.xml (part)</span></div><pre><code class="language-xml">&lt;Inventory updated="2026-12-01"&gt;
+  &lt;Computer Name="LAB-PC01" Type="Desktop"&gt;
+    &lt;Owner&gt;aarav.sharma&lt;/Owner&gt;
+    &lt;OS&gt;Windows 11&lt;/OS&gt;
+    &lt;RAMGB&gt;16&lt;/RAMGB&gt;
+    &lt;Software&gt;
+      &lt;App Name="Chrome" Version="131.0" /&gt;
+      &lt;App Name="7-Zip" Version="24.08" /&gt;
+    &lt;/Software&gt;
+  &lt;/Computer&gt;
+  &lt;Computer Name="LAB-PC02" Type="Laptop"&gt; … &lt;/Computer&gt;
+  &lt;Computer Name="LAB-SRV01" Type="Server"&gt; … &lt;/Computer&gt;
+&lt;/Inventory&gt;</code></pre></div>
+
+<h2 id="read">Read with dots</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">[xml]$inv = Get-Content datasets/inventory.xml -Raw
+$inv.Inventory.updated                 # attribute of the root
+$inv.Inventory.Computer.Count          # 3 Computer elements
+$inv.Inventory.Computer[0].Name        # attribute
+$inv.Inventory.Computer[0].OS          # child element</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>2026-12-01
+3
+LAB-PC01
+Windows 11</pre></div>
+
+<h3 id="table">As a table</h3>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$inv.Inventory.Computer | Select-Object Name, Type, Owner, OS, RAMGB</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Name      Type    Owner        OS                  RAMGB
+----      ----    -----        --                  -----
+LAB-PC01  Desktop aarav.sharma Windows 11          16
+LAB-PC02  Laptop  priya.nair   Windows 10          8
+LAB-SRV01 Server  sneha.iyer   Windows Server 2022 32</pre></div>
+<div class="code"><div class="code-head">powershell · PCs with less than 16 GB</div><pre><code class="language-powershell">$inv.Inventory.Computer | Where-Object { [int]$_.RAMGB -lt 16 } | Select-Object Name, RAMGB</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Name     RAMGB
+----     -----
+LAB-PC02 8</pre></div>
+<div class="callout warn"><span class="ct">Text again</span>Like CSV, XML values are strings. Use <code>[int]</code> before comparing.</div>
+
+<h2 id="nested">Nested data: flatten it</h2>
+<p>Each computer has several apps. Two loops make one row per app, ready for CSV.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$rows = foreach ($pc in $inv.Inventory.Computer) {
+    foreach ($app in $pc.Software.App) {
+        [pscustomobject]@{ Computer = $pc.Name; App = $app.Name; Version = $app.Version }
+    }
+}
+$rows</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Computer  App    Version
+--------  ---    -------
+LAB-PC01  Chrome 131.0
+LAB-PC01  7-Zip  24.08
+LAB-PC02  Chrome 129.0
+LAB-SRV01 IIS    10.0
+LAB-SRV01 7-Zip  23.01</pre></div>
+<div class="callout note"><span class="ct">Note</span>You cannot pipe a <code>foreach (…) { }</code> statement directly. Save it in a variable first (as above), or wrap it: <code>$( foreach … ) | Export-Csv …</code>.</div>
+
+<h2 id="xpath">Search with XPath</h2>
+<div class="table-wrap"><table>
+<tr><th>XPath</th><th>Finds</th></tr>
+<tr><td><code>//App</code></td><td>Every <code>App</code> anywhere</td></tr>
+<tr><td><code>//App[@Name='Chrome']</code></td><td>Apps whose <strong>attribute</strong> Name is Chrome</td></tr>
+<tr><td><code>//Computer[OS='Windows 10']</code></td><td>Computers whose <strong>child element</strong> OS is Windows 10</td></tr>
+<tr><td><code>//Computer[@Name='LAB-PC02']/Owner</code></td><td>The Owner inside one computer</td></tr>
+</table></div>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$inv.SelectNodes("//App[@Name='Chrome']")
+$inv.SelectSingleNode("//Computer[@Name='LAB-PC02']/Owner").InnerText</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Name   Version
+----   -------
+Chrome 131.0
+Chrome 129.0
+
+priya.nair</pre></div>
+<p><code>Select-Xml</code> does the same as a cmdlet: <code>Select-Xml -Path datasets/inventory.xml -XPath '//App'</code>.</p>
+
+<h2 id="edit">Change and save</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$pc = $inv.SelectSingleNode("//Computer[@Name='LAB-PC02']")
+$pc.RAMGB = '16'                         # change an element's text
+$pc.SetAttribute('Type', 'Desktop')      # change an attribute
+
+$app = $inv.CreateElement('App')         # add a new element
+$app.SetAttribute('Name', 'VS Code')
+$app.SetAttribute('Version', '1.95')
+$pc.Software.AppendChild($app) | Out-Null
+
+$inv.Save((Join-Path $PWD 'out/inventory-updated.xml'))</code></pre></div>
+<div class="output"><div class="out-head">out/inventory-updated.xml (part)</div><pre>  &lt;Computer Name="LAB-PC02" Type="Desktop"&gt;
+    &lt;Owner&gt;priya.nair&lt;/Owner&gt;
+    &lt;OS&gt;Windows 10&lt;/OS&gt;
+    &lt;RAMGB&gt;16&lt;/RAMGB&gt;
+    &lt;Software&gt;
+      &lt;App Name="Chrome" Version="129.0" /&gt;
+      &lt;App Name="VS Code" Version="1.95" /&gt;
+    &lt;/Software&gt;
+  &lt;/Computer&gt;</pre></div>
+<div class="callout warn"><span class="ct">Full path for .Save()</span><code>.Save()</code> is a .NET method. It does not know PowerShell's current folder, so a relative path may land somewhere else. Always give a full path: <code>Join-Path $PWD 'file.xml'</code>.</div>
+
+<h2 id="clixml">PowerShell's own XML: Export-Clixml</h2>
+<p>To save <strong>any</strong> objects and load them back exactly, types and all, use CLIXML. It is great for "save state now, compare tomorrow".</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-ChildItem datasets -File | Select-Object -First 2 Name, Length | Export-Clixml out/files.xml
+$back = Import-Clixml out/files.xml
+$back</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Name        Length
+----        ------
+app.log       1118
+deploy.json    167</pre></div>
+<div class="callout tip"><span class="ct">Credentials</span>On Windows, <code>Get-Credential | Export-Clixml cred.xml</code> stores a password encrypted for <strong>your user on this PC only</strong>. A scheduled script running as you can then <code>Import-Clixml</code> it. Nobody else can decrypt it.</div>
+
+<h2 id="compare">Quick comparison</h2>
+<div class="table-wrap"><table>
+<tr><th>Task</th><th>Command</th></tr>
+<tr><td>Read any XML</td><td><code>[xml](Get-Content f -Raw)</code></td></tr>
+<tr><td>Search</td><td><code>.SelectNodes('xpath')</code> or <code>Select-Xml</code></td></tr>
+<tr><td>Save edited XML</td><td><code>$xml.Save(fullPath)</code></td></tr>
+<tr><td>Objects → simple XML text</td><td><code>ConvertTo-Xml -As String -NoTypeInformation</code></td></tr>
+<tr><td>Save / load objects exactly</td><td><code>Export-Clixml</code> / <code>Import-Clixml</code></td></tr>
+</table></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Find outdated software</h3>
+<p>Security says every Chrome below version 130 must be updated today. The asset tool only exports XML.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">[xml]$inv = Get-Content datasets/inventory.xml -Raw
+foreach ($pc in $inv.Inventory.Computer) {
+    $chrome = $pc.Software.App | Where-Object Name -eq 'Chrome'
+    if ($chrome -and [version]$chrome.Version -lt [version]'130.0') {
+        "{0} ({1}) has Chrome {2}" -f $pc.Name, $pc.Owner, $chrome.Version
+    }
+}</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>LAB-PC02 (priya.nair) has Chrome 129.0</pre></div>
+<p><code>[version]</code> compares version numbers properly. As plain text, <code>'9.0'</code> would sort after <code>'10.0'</code>.</p>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>List each computer's name and OS.</li>
+  <li>Use XPath to find every <code>7-Zip</code> app.</li>
+  <li>Export the flattened app list (<code>$rows</code> above) to <code>out/apps.csv</code>.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$inv.Inventory.Computer | Select-Object Name, OS
+$inv.SelectNodes("//App[@Name='7-Zip']")          # 24.08 and 23.01
+$rows | Export-Csv out/apps.csv</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li><code>[xml]</code> + dots: elements and attributes read the same way.</li>
+  <li>XPath: <code>//Tag</code>, <code>[@attr='x']</code>, <code>[child='x']</code>.</li>
+  <li>Edit with <code>.SetAttribute()</code>, <code>.CreateElement()</code>, <code>.AppendChild()</code>; save with a full path.</li>
+  <li><code>Export-Clixml</code> / <code>Import-Clixml</code> = PowerShell's exact save/load.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>What is the difference between an element and an attribute in XML?</strong> An element is a tagged block (<code>&lt;OS&gt;Windows 11&lt;/OS&gt;</code>) that can contain text and other elements. An attribute is a name="value" pair inside a start tag (<code>Name="LAB-PC01"</code>) and holds a single value.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

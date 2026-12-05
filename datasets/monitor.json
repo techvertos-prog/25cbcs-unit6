@@ -1,0 +1,11 @@
+{
+  "Services": ["Spooler", "W32Time", "BITS", "WinRM"],
+  "WatchProcesses": ["explorer", "pwsh"],
+  "Thresholds": {
+    "DiskFreePercent": 15,
+    "MemoryFreePercent": 10,
+    "TopProcesses": 5
+  },
+  "ReportFolder": "reports",
+  "LogFile": "logs/monitor.log"
+}

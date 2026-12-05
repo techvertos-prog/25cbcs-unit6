@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>01 · Modules</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t01">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 01</div>
+<h1>Modules</h1>
+<p class="lead">A module is a package of commands. PowerShell ships with dozens, you can download thousands more, and you can turn your own functions into one.</p>
+<div class="meta-row"><span class="pill">Topic 01</span><span class="pill grey">~30 min</span><span class="pill grey">Any OS</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="../prereqs/p1-unit5-recap.html">P1 Unit 5 recap (functions)</a><a href="../prereqs/p2-lab-setup.html">P2 Lab setup</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>Dot-sourcing a script loads functions into <em>one</em> session. A <strong>module</strong> is a <code>.psm1</code> file in a known folder that PowerShell can find and load <strong>by name</strong>, anywhere, any time.</p></div>
+
+<h2 id="why">Why modules?</h2>
+<div class="tiles">
+  <div class="tile"><b>Organise</b><p>All user-management functions in one place.</p></div>
+  <div class="tile"><b>Share</b><p>Copy one folder to a colleague or a server.</p></div>
+  <div class="tile"><b>Auto-load</b><p>Type a command and PowerShell loads its module for you.</p></div>
+  <div class="tile"><b>Hide helpers</b><p>Export only the public functions.</p></div>
+</div>
+
+<h2 id="built-in">Modules you already use</h2>
+<p><code>Get-Command</code> shows which module each command comes from (the <strong>Source</strong> column).</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-Command Get-Service, Import-Csv, Get-ADUser -ErrorAction SilentlyContinue</code></pre></div>
+<div class="output"><div class="out-head">output · Windows</div><pre>CommandType     Name           Version    Source
+-----------     ----           -------    ------
+Cmdlet          Get-Service    7.0.0.0    Microsoft.PowerShell.Management
+Cmdlet          Import-Csv     7.0.0.0    Microsoft.PowerShell.Utility</pre></div>
+<p><code>Get-ADUser</code> is missing: its module (ActiveDirectory) is not installed yet. Topic 18 installs it.</p>
+
+<h2 id="commands">The module commands</h2>
+<div class="table-wrap"><table>
+<tr><th>Command</th><th>Does</th></tr>
+<tr><td><code>Get-Module</code></td><td>Modules loaded <strong>now</strong>.</td></tr>
+<tr><td><code>Get-Module -ListAvailable</code></td><td>All modules installed on this machine.</td></tr>
+<tr><td><code>Import-Module Name</code></td><td>Load a module into this session.</td></tr>
+<tr><td><code>Remove-Module Name</code></td><td>Unload it (e.g. after editing it).</td></tr>
+<tr><td><code>Get-Command -Module Name</code></td><td>List a module's commands.</td></tr>
+<tr><td><code>Find-Module</code> / <code>Install-Module</code></td><td>Search / download from the PowerShell Gallery.</td></tr>
+</table></div>
+
+<h2 id="path">Where PowerShell looks: $env:PSModulePath</h2>
+<p>A list of folders. Any module inside one of them can be loaded by name.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$env:PSModulePath -split [IO.Path]::PathSeparator</code></pre></div>
+<div class="output"><div class="out-head">output · Windows, sample</div><pre>C:\Users\you\Documents\PowerShell\Modules        ← your modules
+C:\Program Files\PowerShell\Modules              ← all users
+C:\Program Files\PowerShell\7\Modules            ← built in
+C:\WINDOWS\system32\WindowsPowerShell\v1.0\Modules</pre></div>
+
+<h2 id="gallery">Install from the PowerShell Gallery</h2>
+<p>The Gallery (powershellgallery.com) is the public app store for modules.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Find-Module -Name ImportExcel
+Install-Module -Name ImportExcel -Scope CurrentUser
+Import-Module ImportExcel
+Get-Command -Module ImportExcel | Select-Object -First 3</code></pre></div>
+<div class="output"><div class="out-head">output · sample, yours will differ</div><pre>Version    Name           Repository   Description
+-------    ----           ----------   -----------
+7.8.10     ImportExcel    PSGallery    PowerShell module to import/export Excel spreadsheets...
+
+CommandType     Name                          Version    Source
+-----------     ----                          -------    ------
+Function        Add-ConditionalFormatting     7.8.10     ImportExcel
+Function        Add-ExcelChart                7.8.10     ImportExcel
+Function        Add-ExcelDataValidationRule   7.8.10     ImportExcel</pre></div>
+<div class="callout note"><span class="ct">Scope</span><code>-Scope CurrentUser</code> needs no admin rights. The first time, you may be asked to trust <code>PSGallery</code>: answer <kbd>Y</kbd>.</div>
+<div class="callout warn"><span class="ct">Trust</span>Anyone can publish to the Gallery. Prefer well-known modules with many downloads, and read the code before using one on a server.</div>
+
+<h2 id="own">Make your own module</h2>
+<ul class="flow">
+  <li><span>Folder LabTools</span></li>
+  <li><span>LabTools.psm1</span></li>
+  <li><span>Export-ModuleMember</span></li>
+  <li class="here"><span>Import-Module</span></li>
+</ul>
+<p>The folder name and the <code>.psm1</code> name <strong>must match</strong>.</p>
+<div class="code"><div class="code-head">powershell · LabTools/LabTools.psm1</div><pre><code class="language-powershell">function Get-Greeting {
+    param([string]$Name = 'admin')
+    "Hello, $Name!"
+}
+
+function ConvertTo-Username {
+    param([string]$First, [string]$Last)
+    ('{0}.{1}' -f $First, $Last).ToLower()
+}
+
+function Get-Secret { 'hidden helper' }      # private helper
+
+Export-ModuleMember -Function Get-Greeting, ConvertTo-Username</code></pre></div>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">Import-Module ./LabTools
+Get-Command -Module LabTools
+Get-Greeting -Name Priya
+ConvertTo-Username Aarav Sharma
+Get-Secret</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>CommandType     Name                Version    Source
+-----------     ----                -------    ------
+Function        ConvertTo-Username  0.0        LabTools
+Function        Get-Greeting        0.0        LabTools
+
+Hello, Priya!
+aarav.sharma
+Get-Secret: The term 'Get-Secret' is not recognized as a name of a cmdlet, function, ...</pre></div>
+<p><code>Get-Secret</code> stays hidden because it was not exported. Without <code>Export-ModuleMember</code>, every function is exported.</p>
+<div class="callout warn"><span class="ct">Edited the module?</span>PowerShell keeps the old copy loaded. Reload with <code>Import-Module ./LabTools -Force</code>.</div>
+
+<h2 id="manifest">Give it a version: the manifest (.psd1)</h2>
+<p>A manifest is a data file describing the module: version, author, what it exports.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$manifest = @{
+    Path              = './LabTools/LabTools.psd1'
+    RootModule        = 'LabTools.psm1'
+    ModuleVersion     = '1.0.0'
+    Author            = 'CBCS Lab'
+    Description       = 'Lab helper functions'
+    FunctionsToExport = 'Get-Greeting', 'ConvertTo-Username'
+}
+New-ModuleManifest @manifest            # splatting from P3
+Import-Module ./LabTools -Force
+Get-Module LabTools</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>ModuleType Version    PreRelease Name      ExportedCommands
+---------- -------    ---------- ----      ----------------
+Script     1.0.0                 LabTools  {ConvertTo-Username, Get-Greeting}</pre></div>
+
+<h2 id="install-own">Load it by name, anywhere</h2>
+<p>Copy the folder into your personal modules folder (the first entry of <code>$env:PSModulePath</code>).</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$dest = ($env:PSModulePath -split [IO.Path]::PathSeparator)[0]
+New-Item -ItemType Directory -Path $dest -Force | Out-Null
+Copy-Item ./LabTools -Destination $dest -Recurse -Force
+# open a NEW PowerShell window anywhere:
+Get-Greeting               # auto-loads LabTools</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Hello, admin!</pre></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> The IT team's shared toolkit</h3>
+<p>Three admins each have their own copy of a "create user" script, and they have drifted apart. You merge them into one <code>ITTools</code> module with a version number, put it on a file share, and everyone runs <code>Import-Module \\fs01\tools\ITTools</code>. One fix now reaches the whole team. You build exactly this in <a href="../labs/lab01-admin-module.html">Lab 1</a>.</p>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>List the commands in <code>Microsoft.PowerShell.Archive</code>.</li>
+  <li>Create <code>MyMath/MyMath.psm1</code> with <code>Get-Square</code>, import it and call it.</li>
+  <li>Add <code>Get-Cube</code>, then reload the module with <code>-Force</code>.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-Command -Module Microsoft.PowerShell.Archive   # Compress-Archive, Expand-Archive
+
+New-Item -ItemType Directory MyMath | Out-Null
+Set-Content MyMath/MyMath.psm1 'function Get-Square { param([int]$N) $N * $N }'
+Import-Module ./MyMath
+Get-Square 6                                         # 36
+
+Add-Content MyMath/MyMath.psm1 'function Get-Cube { param([int]$N) $N * $N * $N }'
+Import-Module ./MyMath -Force
+Get-Cube 3                                           # 27</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li>Module = folder + <code>.psm1</code> with the same name (+ optional <code>.psd1</code> manifest).</li>
+  <li><code>Import-Module</code>, <code>Get-Module</code>, <code>Get-Command -Module</code>, <code>Remove-Module</code>.</li>
+  <li><code>Export-ModuleMember</code> chooses the public functions.</li>
+  <li>Modules in <code>$env:PSModulePath</code> load automatically by name.</li>
+  <li>Gallery: <code>Find-Module</code>, <code>Install-Module -Scope CurrentUser</code>.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>Difference between a script (.ps1) and a script module (.psm1)?</strong> A script runs from top to bottom when called. A module is imported once, its exported functions become commands in the session, it can hide private helpers, carry a version (manifest), and auto-load from <code>$env:PSModulePath</code>.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

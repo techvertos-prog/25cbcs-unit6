@@ -1,0 +1,6 @@
+{
+  "AppName": "StudentPortal",
+  "Port": 8080,
+  "Database": "db01",
+  "Debug": false
+}

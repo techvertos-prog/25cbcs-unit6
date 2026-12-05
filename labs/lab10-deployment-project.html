@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab 10 · Project: deploy &amp; automate</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="lab10">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Labs / Lab 10</div>
+<h1>Lab 10: Project: deploy &amp; automate</h1>
+<p class="lead">The capstone. Build <code>deploy.ps1</code>, which rolls StudentPortal 2.0.0 out to two "servers". It reads a JSON manifest, backs up, copies, patches config, verifies by hash, rolls back on failure, stops after a failed wave, logs everything and returns an exit code.</p>
+<div class="meta-row"><span class="pill">Lab 10</span><span class="pill grey">Project</span><span class="pill grey">~2 hours</span><span class="pill grey">Any OS (Task 7: Windows)</span></div>
+
+<div class="prereq"><span class="ct">Topics used:</span><a href="../notes/t20-deployment.html">20 Deployment</a><a href="../notes/t19-automation-scripts.html">19 Automation scripts</a><a href="../notes/t05-json.html">05 JSON</a><a href="../notes/t03-file-handling.html">03 Files</a><a href="../notes/t02-advanced-functions.html">02 -WhatIf</a><a href="../notes/t15-scheduled-tasks.html">15 Scheduled tasks</a></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Release night</h3>
+<p>StudentPortal 2.0.0 is ready in <code>datasets/release</code>. It must reach <code>web01</code> and <code>web02</code> (both on 1.5.0) tonight. If anything looks wrong on the first server, it must roll back automatically and <strong>leave the second untouched</strong>. Next week the same script deploys 2.1.0 with no code changes, only a new manifest.</p>
+</div>
+
+<div class="callout note"><span class="ct">Simulated servers</span>Each server is a folder: <code>servers/web01/StudentPortal</code>. On real servers you would swap the folder path for <code>\\web01\d$\apps</code> or <code>Copy-Item -ToSession</code> (topic 16). The logic stays the same.</div>
+
+<h2 id="aim">Aim</h2>
+<ul class="check">
+  <li>Drive a deployment from <code>datasets/deploy.json</code>.</li>
+  <li>Back up, deploy, patch config and verify each target.</li>
+  <li>Roll back automatically on failure, and on demand with <code>-Rollback</code>.</li>
+  <li>Be idempotent, support <code>-WhatIf</code>, log, and return an exit code.</li>
+</ul>
+
+<h2 id="plan">Plan</h2>
+<ul class="flow">
+  <li><span>Fake servers</span></li>
+  <li><span>Header + log</span></li>
+  <li><span>Helper steps</span></li>
+  <li><span>Main loop</span></li>
+  <li><span>Run 3 ways</span></li>
+  <li><span>Break it</span></li>
+  <li class="here"><span>Schedule</span></li>
+</ul>
+<div class="table-wrap"><table>
+<tr><th>Per target</th><th>If…</th><th>Then</th></tr>
+<tr><td>Read installed version</td><td>≥ release</td><td>Skip (idempotent)</td></tr>
+<tr><td>Back up to zip</td><td colspan="2">Keep only <code>KeepBackups</code> newest zips</td></tr>
+<tr><td>Copy release, patch <code>settings.json</code></td><td colspan="2"><code>Debug = false</code>, add <code>Server</code></td></tr>
+<tr><td>Verify: hashes + valid JSON</td><td>fails</td><td>Restore backup, <strong>stop</strong> the wave, exit 1</td></tr>
+</table></div>
+
+<h2 id="tasks">Tasks</h2>
+
+<div class="task">
+<span class="task-tag">Task 1</span>
+<h3 id="t1">Create the fake servers</h3>
+<div class="code"><div class="code-head">powershell · setup-servers.ps1</div><pre><code class="language-powershell"># Creates two fake "servers" running StudentPortal 1.5.0
+foreach ($s in 'web01', 'web02') {
+    $app = Join-Path $PSScriptRoot "servers/$s/StudentPortal"
+    New-Item -ItemType Directory -Path $app -Force | Out-Null
+    '1.5.0' | Set-Content (Join-Path $app 'version.txt')
+    '&lt;h1&gt;StudentPortal 1.5.0&lt;/h1&gt;' | Set-Content (Join-Path $app 'index.html')
+    '{ "AppName": "StudentPortal", "Port": 8080, "Database": "db01", "Debug": true }' |
+        Set-Content (Join-Path $app 'settings.json')
+}
+Get-ChildItem (Join-Path $PSScriptRoot 'servers') -Recurse -File | ForEach-Object { $_.FullName.Replace($PSScriptRoot, '.') }</code></pre></div>
+<div class="output"><div class="out-head">output · Windows shows \ instead of /</div><pre>./servers/web01/StudentPortal/index.html
+./servers/web01/StudentPortal/settings.json
+./servers/web01/StudentPortal/version.txt
+./servers/web02/StudentPortal/index.html
+./servers/web02/StudentPortal/settings.json
+./servers/web02/StudentPortal/version.txt</pre></div>
+<p>Re-run this script any time to reset the lab.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 2</span>
+<h3 id="t2">Header, manifest and logging</h3>
+<div class="code"><div class="code-head">powershell · deploy.ps1</div><pre><code class="language-powershell">[CmdletBinding(SupportsShouldProcess)]
+param(
+    [ValidateScript({ Test-Path $_ -PathType Leaf })]
+    [string]$Manifest = (Join-Path $PSScriptRoot 'datasets/deploy.json'),
+    [switch]$Rollback,
+    [string]$SimulateFailureOn          # lab only: break one target to test rollback
+)
+$ErrorActionPreference = 'Stop'
+$cfg     = Get-Content $Manifest -Raw | ConvertFrom-Json
+$source  = Join-Path $PSScriptRoot $cfg.Source
+$newVer  = [version](Get-Content (Join-Path $source 'version.txt'))
+$logFile = Join-Path $PSScriptRoot "logs/deploy-$(Get-Date -Format yyyyMMdd).log"
+$results = [System.Collections.Generic.List[object]]::new()
+
+function Write-Log {
+    param([string]$Msg, [string]$Level = 'INFO')
+    New-Item -ItemType Directory (Split-Path $logFile) -Force -WhatIf:$false | Out-Null
+    $line = '{0:yyyy-MM-dd HH:mm:ss} [{1}] {2}' -f (Get-Date), $Level, $Msg
+    Add-Content $logFile $line -WhatIf:$false
+    $color = @{ INFO = 'Gray'; OK = 'Green'; WARN = 'Yellow'; ERROR = 'Red' }[$Level]
+    Write-Host $line -ForegroundColor $color
+}
+function Add-Result {
+    param($Server, $From, $To, $Status)
+    $results.Add([pscustomobject]@{ Server = $Server; From = $From; To = $To; Status = $Status })
+}</code></pre></div>
+<p>The release version comes from <code>release/version.txt</code>, the files themselves, so the manifest can't claim a version that isn't there.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 3</span>
+<h3 id="t3">The four helper steps</h3>
+<div class="code"><div class="code-head">powershell · deploy.ps1 (add)</div><pre><code class="language-powershell">function Get-AppVersion {
+    param([string]$AppPath)
+    $f = Join-Path $AppPath 'version.txt'
+    if (Test-Path $f) { [version](Get-Content $f) } else { [version]'0.0.0' }
+}
+
+function Backup-App {
+    param([string]$ServerPath, [string]$AppPath, [string]$Version)
+    $zip = Join-Path $ServerPath ("backup-{0}-{1:yyyyMMdd-HHmmss-fff}.zip" -f $Version, (Get-Date))
+    Compress-Archive -Path "$AppPath/*" -DestinationPath $zip
+    Get-ChildItem $ServerPath -Filter 'backup-*.zip' | Sort-Object LastWriteTime -Descending |
+        Select-Object -Skip $cfg.KeepBackups | Remove-Item          # keep the newest N
+    $zip
+}
+
+function Restore-App {
+    param([string]$ServerPath, [string]$AppPath)
+    $latest = Get-ChildItem $ServerPath -Filter 'backup-*.zip' |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $latest) { throw "No backup found in $ServerPath" }
+    Remove-Item "$AppPath/*" -Recurse -Force
+    Expand-Archive $latest.FullName -DestinationPath $AppPath -Force
+    Get-AppVersion $AppPath
+}
+
+function Test-Deployment {
+    param([string]$AppPath)
+    # settings.json is patched per server, so compare every OTHER file by hash
+    $src = Get-ChildItem $source  -File | Where-Object Name -ne 'settings.json' | Get-FileHash
+    $dst = Get-ChildItem $AppPath -File | Where-Object Name -ne 'settings.json' | Get-FileHash
+    $sameFiles = -not (Compare-Object $src.Hash $dst.Hash)
+    $jsonOk    = Test-Json -Json (Get-Content (Join-Path $AppPath 'settings.json') -Raw) -ErrorAction SilentlyContinue
+    $sameFiles -and $jsonOk
+}</code></pre></div>
+<div class="callout tip"><span class="ct">Test each helper alone</span>Dot-source the file (<code>. ./deploy.ps1 -WhatIf</code>) or paste the functions into the console, then try <code>Get-AppVersion servers/web01/StudentPortal</code>.</div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 4</span>
+<h3 id="t4">The main loop</h3>
+<div class="code"><div class="code-head">powershell · deploy.ps1 (add)</div><pre><code class="language-powershell">Write-Log "=== $($cfg.AppName) $newVer  mode: $(if ($Rollback) { 'ROLLBACK' } else { 'DEPLOY' }) ==="
+
+foreach ($server in $cfg.Targets) {
+    $serverPath = Join-Path $PSScriptRoot "$($cfg.TargetRoot)/$server"
+    $appPath    = Join-Path $serverPath $cfg.AppName
+    $current    = $null
+    try {
+        if (-not (Test-Path $appPath)) { throw "App folder not found: $appPath" }
+        $current = Get-AppVersion $appPath
+
+        # --- manual rollback mode ---
+        if ($Rollback) {
+            if ($PSCmdlet.ShouldProcess($server, 'Roll back to latest backup')) {
+                $ver = Restore-App $serverPath $appPath
+                Write-Log "$server rolled back $current -&gt; $ver" 'WARN'
+                Add-Result $server $current $ver 'RolledBack'
+            }
+            continue
+        }
+
+        # --- idempotent: nothing to do ---
+        if ($current -ge $newVer) {
+            Write-Log "$server already on $current - skip"
+            Add-Result $server $current $current 'Skipped'
+            continue
+        }
+
+        # --- deploy ---
+        if ($PSCmdlet.ShouldProcess($server, "Deploy $current -&gt; $newVer")) {
+            $zip = Backup-App $serverPath $appPath $current
+            Write-Log "$server backup $(Split-Path $zip -Leaf)"
+
+            Copy-Item "$source/*" -Destination $appPath -Recurse -Force
+
+            $settingsFile = Join-Path $appPath 'settings.json'
+            $settings = Get-Content $settingsFile -Raw | ConvertFrom-Json
+            $settings | Add-Member -NotePropertyName Server -NotePropertyValue $server -Force
+            $settings.Debug = $false
+            $settings | ConvertTo-Json | Set-Content $settingsFile
+
+            if ($server -eq $SimulateFailureOn) { Remove-Item (Join-Path $appPath 'index.html') }
+
+            if (Test-Deployment $appPath) {
+                Write-Log "$server deployed and verified $current -&gt; $newVer" 'OK'
+                Add-Result $server $current $newVer 'Deployed'
+            }
+            else {
+                $ver = Restore-App $serverPath $appPath
+                Write-Log "$server VERIFY FAILED - rolled back to $ver" 'ERROR'
+                Add-Result $server $current $ver 'Failed+RolledBack'
+                Write-Log 'Stopping: later targets not touched (wave rule)' 'ERROR'
+                break
+            }
+        }
+    }
+    catch {
+        Write-Log "$server ERROR $($_.Exception.Message)" 'ERROR'
+        Add-Result $server $current $current 'Error'
+    }
+}
+
+$results | Format-Table -AutoSize | Out-Host
+$bad = @($results | Where-Object Status -in 'Error', 'Failed+RolledBack').Count
+Write-Log "=== Finished: $bad problem(s) ==="
+exit ([int]($bad -gt 0))</code></pre></div>
+<p><code>break</code> leaves the <code>foreach</code> at once. That is the wave rule from topic 20: one broken server is bad, two is an outage.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 5</span>
+<h3 id="t5">Run it three ways: preview, deploy, re-run</h3>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">./setup-servers.ps1
+./deploy.ps1 -WhatIf</code></pre></div>
+<div class="output"><div class="out-head">output · preview</div><pre>2026-12-05 10:30:31 [INFO] === StudentPortal 2.0.0  mode: DEPLOY ===
+What if: Performing the operation "Deploy 1.5.0 -&gt; 2.0.0" on target "web01".
+What if: Performing the operation "Deploy 1.5.0 -&gt; 2.0.0" on target "web02".
+2026-12-05 10:30:31 [INFO] === Finished: 0 problem(s) ===</pre></div>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">./deploy.ps1; "exit $LASTEXITCODE"
+Get-Content servers/web01/StudentPortal/settings.json</code></pre></div>
+<div class="output"><div class="out-head">output · deploy</div><pre>2026-12-05 10:30:32 [INFO] === StudentPortal 2.0.0  mode: DEPLOY ===
+2026-12-05 10:30:32 [INFO] web01 backup backup-1.5.0-20261205-103032-114.zip
+2026-12-05 10:30:32 [OK] web01 deployed and verified 1.5.0 -&gt; 2.0.0
+2026-12-05 10:30:32 [INFO] web02 backup backup-1.5.0-20261205-103032-391.zip
+2026-12-05 10:30:32 [OK] web02 deployed and verified 1.5.0 -&gt; 2.0.0
+
+Server From  To    Status
+------ ----  --    ------
+web01  1.5.0 2.0.0 Deployed
+web02  1.5.0 2.0.0 Deployed
+
+2026-12-05 10:30:32 [INFO] === Finished: 0 problem(s) ===
+exit 0
+{
+  "AppName": "StudentPortal",
+  "Port": 8080,
+  "Database": "db01",
+  "Debug": false,
+  "Server": "web01"
+}</pre></div>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">./deploy.ps1          # again</code></pre></div>
+<div class="output"><div class="out-head">output · re-run</div><pre>2026-12-05 10:30:32 [INFO] web01 already on 2.0.0 - skip
+2026-12-05 10:30:32 [INFO] web02 already on 2.0.0 - skip
+
+Server From  To    Status
+------ ----  --    ------
+web01  2.0.0 2.0.0 Skipped
+web02  2.0.0 2.0.0 Skipped</pre></div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 6</span>
+<h3 id="t6">Break it on purpose: rollback</h3>
+<p>A rollback you've never tested is just a hope. First roll back manually, then simulate a bad deployment.</p>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">./deploy.ps1 -Rollback
+Get-Content servers/web0*/StudentPortal/version.txt</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>2026-12-05 10:30:33 [WARN] web01 rolled back 2.0.0 -&gt; 1.5.0
+2026-12-05 10:30:33 [WARN] web02 rolled back 2.0.0 -&gt; 1.5.0
+...
+1.5.0
+1.5.0</pre></div>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">./deploy.ps1 -SimulateFailureOn web01; "exit $LASTEXITCODE"
+Get-Content servers/web0*/StudentPortal/version.txt</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>2026-12-05 10:30:33 [INFO] web01 backup backup-1.5.0-20261205-103033-207.zip
+2026-12-05 10:30:33 [ERROR] web01 VERIFY FAILED - rolled back to 1.5.0
+2026-12-05 10:30:33 [ERROR] Stopping: later targets not touched (wave rule)
+
+Server From  To    Status
+------ ----  --    ------
+web01  1.5.0 1.5.0 Failed+RolledBack
+
+2026-12-05 10:30:33 [INFO] === Finished: 1 problem(s) ===
+exit 1
+1.5.0
+1.5.0</pre></div>
+<p>web01 is back on 1.5.0 with its original <code>settings.json</code>, web02 was never touched, and the exit code is 1. Read the whole story in <code>logs/deploy-*.log</code>.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 7</span>
+<h3 id="t7">Automate it (Windows, admin)</h3>
+<p>Releases go out at 23:00, so schedule the deployment as a one-time task tonight (topic 15) and read the log in the morning.</p>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">$root = 'C:\Scripts\unit6'                      # copy the unit6 folder here
+$task = @{
+    TaskName  = 'Lab-Deploy-StudentPortal'
+    TaskPath  = '\CBCSLab\'
+    Action    = New-ScheduledTaskAction -Execute 'pwsh.exe' -WorkingDirectory $root `
+                  -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$root\deploy.ps1`""
+    Trigger   = New-ScheduledTaskTrigger -Once -At '23:00'
+    Principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+}
+Register-ScheduledTask @task -Force
+# morning after:
+Get-ScheduledTaskInfo -TaskPath '\CBCSLab\' -TaskName 'Lab-Deploy-StudentPortal' | Select-Object LastRunTime, LastTaskResult
+Get-Content "$root\logs\deploy-$(Get-Date -Format yyyyMMdd).log" -Tail 5</code></pre></div>
+<p>To test now instead of at 23:00, run <code>Start-ScheduledTask -TaskPath '\CBCSLab\' -TaskName 'Lab-Deploy-StudentPortal'</code>.</p>
+</div>
+
+<h2 id="checklist">Project checklist (topic 19)</h2>
+<ul class="check">
+  <li><code>-WhatIf</code> shows the right targets and changes nothing.</li>
+  <li>A second run skips everything (idempotent).</li>
+  <li>Failure on one target rolls it back and stops the wave.</li>
+  <li>Exit code is 0 on success and 1 on any problem.</li>
+  <li>Every step is in the log with a timestamp.</li>
+  <li>No hard-coded paths: everything comes from the manifest or <code>$PSScriptRoot</code>.</li>
+</ul>
+
+<h2 id="challenge">Challenge</h2>
+<ol class="steps">
+  <li>Create <code>release-2.1</code> with <code>version.txt</code> = 2.1.0 and a second manifest pointing to it. Deploy without touching <code>deploy.ps1</code>.</li>
+  <li>Add a <code>-Targets</code> parameter that overrides the manifest list (for deploying to just one server).</li>
+  <li>Write an HTML report of <code>$results</code> to <code>reports/</code> and add the deploy as option 6 in your Lab 3 help-desk menu (preview only).</li>
+  <li>Real servers: replace the folder copy with <code>New-PSSession</code> + <code>Copy-Item -ToSession</code> (topic 16) for a VM.</li>
+</ol>
+
+<h2 id="cleanup">Clean up</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Remove-Item servers, logs -Recurse -Force
+Unregister-ScheduledTask -TaskPath '\CBCSLab\' -TaskName 'Lab-Deploy-StudentPortal' -Confirm:$false   # Windows</code></pre></div>
+
+<h2 id="viva">Viva questions</h2>
+<details><summary>Why is <code>settings.json</code> excluded from the hash check?</summary><p>The script deliberately changes it on each server (Debug off, Server name), so its hash no longer matches the release. It is checked separately: it must still be valid JSON.</p></details>
+<details><summary>What is the "wave rule" and how is it coded?</summary><p>Deploy to one target at a time, and stop if one fails, so a bad release never reaches every server. The <code>break</code> after a failed verification ends the loop.</p></details>
+<details><summary>How does the script know it doesn't need to deploy again?</summary><p>It compares the installed <code>version.txt</code> with the release version using <code>[version]</code>, and skips targets that are already at or above it.</p></details>
+<details><summary>Why keep only <code>KeepBackups</code> zip files?</summary><p>Each deployment adds a backup. Without pruning, the server's disk slowly fills up, the problem from topic 12.</p></details>
+<details><summary>Why does the script end with <code>exit ([int]($bad -gt 0))</code>?</summary><p>It returns 0 for success and 1 if any target failed, so Task Scheduler, CI pipelines or another script can react without reading the log.</p></details>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>20 · Deployment tasks</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t20">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 20</div>
+<h1>Deployment tasks</h1>
+<p class="lead">Deployment means getting the <strong>right version</strong> of an app, a file or a program onto <strong>many machines</strong>, <strong>the same way every time</strong>, with a way back if it goes wrong.</p>
+<div class="meta-row"><span class="pill">Topic 20</span><span class="pill grey">~45 min</span><span class="pill grey">Any OS (installers: Windows)</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="t19-automation-scripts.html">19 Automation scripts</a><a href="t03-file-handling.html">03 File handling</a><a href="t16-remoting.html">16 Remoting</a><a href="t11-registry.html">11 Registry</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>Every deployment follows the same five steps: <strong>check → back up → copy/install → verify → roll back if needed</strong>. A script makes sure no step is skipped at 11 PM on a Friday.</p></div>
+
+<ul class="flow">
+  <li><span>Pre-check</span></li>
+  <li><span>Back up</span></li>
+  <li><span>Copy / install</span></li>
+  <li><span>Verify</span></li>
+  <li class="here"><span>Rollback if bad</span></li>
+</ul>
+
+<h2 id="kinds">Three kinds of deployment</h2>
+<div class="table-wrap"><table>
+<tr><th>Kind</th><th>Example</th><th>Main tools</th></tr>
+<tr><td>Files / web app</td><td>New version of StudentPortal to web01, web02</td><td><code>Copy-Item</code>, <code>robocopy</code>, <code>Copy-Item -ToSession</code></td></tr>
+<tr><td>Software</td><td>Install 7-Zip on 40 lab PCs</td><td><code>msiexec /qn</code>, <code>setup.exe /S</code>, <code>winget</code></td></tr>
+<tr><td>Configuration</td><td>Change the DB server in settings.json everywhere</td><td>JSON/XML editing (05, 06), registry (11)</td></tr>
+</table></div>
+
+<h2 id="manifest">Describe the release in a manifest</h2>
+<p>Don't hard-code what goes where. A small JSON file describes the deployment.</p>
+<div class="dataset short"><div class="ds-head"><span class="ds-name">datasets/deploy.json</span></div><pre><code class="language-json">{
+  "AppName": "StudentPortal",
+  "Version": "2.0.0",
+  "Source": "datasets/release",
+  "Targets": ["web01", "web02"],
+  "TargetRoot": "servers",
+  "KeepBackups": 2
+}</code></pre></div>
+<div class="callout note"><span class="ct">Lab simulation</span>In the lab, each "server" is a folder: <code>servers/web01</code>, <code>servers/web02</code>. The same script works on real servers by swapping the path for <code>\\web01\d$\apps</code> or a remoting session.</div>
+
+<h2 id="check">1 · Pre-check: what version is there?</h2>
+<p>Compare versions as <code>[version]</code>, never as text.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$new = [version](Get-Content datasets/release/version.txt)
+$cur = [version](Get-Content servers/web01/StudentPortal/version.txt)
+"Installed $cur, release $new"
+if ($new -gt $cur) { 'Upgrade needed' }
+
+'10.0' -gt '9.0'                       # text compare: wrong!
+[version]'10.0' -gt [version]'9.0'     # version compare: right</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Installed 1.5.0, release 2.0.0
+Upgrade needed
+False
+True</pre></div>
+<p>Other pre-checks: is the server reachable (<code>Test-Connection</code>)? Is there enough disk space (topic 12)? Is the app's service stopped?</p>
+
+<h2 id="backup">2 · Back up the current version</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$app   = 'servers/web01/StudentPortal'
+$stamp = Get-Date -Format 'yyyyMMdd-HHmm'
+Compress-Archive -Path "$app/*" -DestinationPath "servers/web01/backup-$stamp.zip" -Force
+
+# keep only the newest 2 backups
+Get-ChildItem servers/web01 -Filter 'backup-*.zip' |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -Skip 2 | Remove-Item</code></pre></div>
+
+<h2 id="copy">3a · Copy files</h2>
+<div class="table-wrap"><table>
+<tr><th>Situation</th><th>Command</th></tr>
+<tr><td>Local folder or file share</td><td><code>Copy-Item datasets/release/* \\web01\apps\StudentPortal -Recurse -Force</code></td></tr>
+<tr><td>Big folders, retries, only changed files (Windows)</td><td><code>robocopy datasets\release \\web01\apps\StudentPortal /MIR /R:2 /W:5 /LOG:deploy.log</code></td></tr>
+<tr><td>No share, only remoting</td><td><code>Copy-Item datasets/release -Destination D:\apps\StudentPortal -ToSession $s -Recurse</code></td></tr>
+</table></div>
+<div class="callout warn"><span class="ct">robocopy /MIR</span><code>/MIR</code> makes the target an exact mirror, so it <strong>deletes</strong> files that are not in the source. Point it at the wrong folder and it wipes it. Run once with <code>/L</code> (list only) first.</div>
+<div class="callout note"><span class="ct">robocopy exit codes</span>0–7 mean success (1 = files copied). 8 or more means failure. Check <code>$LASTEXITCODE -ge 8</code>, not <code>-ne 0</code>.</div>
+
+<h2 id="install">3b · Install software silently (Windows)</h2>
+<p>Users must not see setup wizards. Every installer has a "silent" switch.</p>
+<div class="table-wrap"><table>
+<tr><th>Installer type</th><th>Silent command</th></tr>
+<tr><td><code>.msi</code></td><td><code>msiexec /i app.msi /qn /norestart /l*v install.log</code></td></tr>
+<tr><td><code>.exe</code> (varies)</td><td><code>setup.exe /S</code>, <code>/silent</code>, <code>/quiet</code>: check the vendor docs</td></tr>
+<tr><td>winget (Windows 10/11)</td><td><code>winget install --id 7zip.7zip --silent --accept-package-agreements --accept-source-agreements</code></td></tr>
+</table></div>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">$p = Start-Process msiexec.exe -ArgumentList '/i C:\Installers\7z2408-x64.msi /qn /norestart' `
+        -Wait -PassThru
+switch ($p.ExitCode) {
+    0       { 'Installed' }
+    3010    { 'Installed - reboot required' }
+    1603    { 'Fatal error during installation' }
+    default { "Failed with code $($p.ExitCode)" }
+}</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Installed</pre></div>
+<p><code>-Wait</code> is essential: without it the script carries on (and might reboot!) while the installer is still running.</p>
+
+<h3 id="installed">Is it already installed? (idempotent)</h3>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$installed = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+    Where-Object DisplayName -like '7-Zip*'
+if ($installed) { "Skip: $($installed.DisplayName) present" } else { 'Installing...' }</code></pre></div>
+
+<h2 id="verify">4 · Verify</h2>
+<p>A copy "with no errors" isn't proof. Compare file <strong>hashes</strong> (fingerprints) of source and target.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$src = Get-ChildItem datasets/release -File | Get-FileHash
+$dst = Get-ChildItem servers/web01/StudentPortal -File | Get-FileHash
+$diff = Compare-Object $src.Hash $dst.Hash
+if (-not $diff) { 'Verified: all files identical' } else { 'MISMATCH!' }</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Verified: all files identical</pre></div>
+<p>For web apps, also test that the site answers: <code>(Invoke-WebRequest http://web01/health -UseBasicParsing).StatusCode</code> should be <code>200</code>.</p>
+
+<h2 id="rollback">5 · Roll back</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$latest = Get-ChildItem servers/web01 -Filter 'backup-*.zip' |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+Remove-Item servers/web01/StudentPortal/* -Recurse -Force
+Expand-Archive $latest.FullName -DestinationPath servers/web01/StudentPortal
+"Rolled back to $(Get-Content servers/web01/StudentPortal/version.txt)"</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Rolled back to 1.5.0</pre></div>
+
+<h2 id="config">Configuration per environment</h2>
+<p>The same release goes to Test and Production, with different settings. Patch the JSON after copying:</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$file = 'servers/web01/StudentPortal/settings.json'
+$s = Get-Content $file -Raw | ConvertFrom-Json
+$s.Database = 'db01'          # production DB
+$s.Debug    = $false
+$s | ConvertTo-Json -Depth 5 | Set-Content $file</code></pre></div>
+
+<h2 id="many">To many servers</h2>
+<div class="code"><div class="code-head">powershell · real servers</div><pre><code class="language-powershell">$cfg = Get-Content datasets/deploy.json -Raw | ConvertFrom-Json
+foreach ($server in $cfg.Targets) {
+    $s = New-PSSession -ComputerName $server
+    Invoke-Command -Session $s { Stop-Service W3SVC }
+    Copy-Item "$($cfg.Source)/*" -Destination 'D:\apps\StudentPortal' -ToSession $s -Recurse -Force
+    Invoke-Command -Session $s { Start-Service W3SVC }
+    Remove-PSSession $s
+}</code></pre></div>
+<div class="callout tip"><span class="ct">Roll out in waves</span>Deploy to <strong>one</strong> server, verify, then the rest. If the first one breaks, only one server is down and the others are still serving users.</div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Friday-night release, without the drama</h3>
+<p>Before: an admin copies files by hand to two web servers, forgets <code>settings.json</code> on web02, and the site is half-broken until Monday. After: <code>deploy.ps1 -WhatIf</code> previews, <code>deploy.ps1</code> backs up, copies, patches config, verifies hashes, and rolls back automatically if verification fails, all logged. You build this end to end in <a href="../labs/lab10-deployment-project.html">Lab 10</a>.</p>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Create <code>servers/web01/StudentPortal/version.txt</code> containing <code>1.5.0</code>, then compare it with the release version.</li>
+  <li>Back it up to a zip with a timestamp.</li>
+  <li>Copy the release over it and verify with hashes.</li>
+  <li>Roll back from the zip and print the version.</li>
+</ol>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li>Check → back up → copy/install → verify → roll back.</li>
+  <li>Compare versions with <code>[version]</code>.</li>
+  <li>Silent installs + <code>Start-Process -Wait -PassThru</code> + check <code>ExitCode</code> (0, 3010).</li>
+  <li>Verify with <code>Get-FileHash</code>; keep N backups; deploy in waves.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>Why use <code>Start-Process -Wait -PassThru</code> when running an installer?</strong> <code>-Wait</code> pauses the script until the installer finishes, so later steps don't run too early. <code>-PassThru</code> returns the process object, whose <code>ExitCode</code> tells you whether the install succeeded (0), needs a reboot (3010) or failed.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

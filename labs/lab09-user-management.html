@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab 9 · Bulk user management</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="lab09">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Labs / Lab 9</div>
+<h1>Lab 9: Bulk user management</h1>
+<p class="lead">Automate joiners and leavers from HR's files. Part A uses local accounts on any Windows PC. Part B does the same in Active Directory, with OUs and groups.</p>
+<div class="meta-row"><span class="pill">Lab 9</span><span class="pill grey">Advanced</span><span class="pill grey">~90 min</span><span class="pill grey">Windows · admin · Part B: domain lab</span></div>
+
+<div class="prereq"><span class="ct">Topics used:</span><a href="../notes/t17-local-users.html">17 Local users</a><a href="../notes/t18-active-directory.html">18 Active Directory</a><a href="../notes/t04-csv.html">04 CSV</a><a href="../notes/t02-advanced-functions.html">02 -WhatIf</a><a href="../notes/t13-logs.html">13 Logs</a></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Monday morning HR files</h3>
+<p>HR sends <code>new_users.csv</code> (8 joiners) and <code>leavers.txt</code> (2 leavers). Policy: every joiner goes into their department's group and must change the password at first log-on. Every leaver is disabled (not deleted), removed from groups and stamped with the date. Every action is logged, and the whole run can be previewed with <code>-WhatIf</code>.</p>
+</div>
+
+<h2 id="aim">Aim</h2>
+<ul class="check">
+  <li>Create accounts and groups from a CSV, safely re-runnable.</li>
+  <li>Process leavers from a text file.</li>
+  <li>Support <code>-WhatIf</code> for the whole run.</li>
+  <li>Produce an audit log and a summary CSV.</li>
+</ul>
+
+<h2 id="plan">Plan</h2>
+<ul class="flow">
+  <li><span>Read CSV + TXT</span></li>
+  <li><span>Groups exist?</span></li>
+  <li><span>Joiners: skip / create</span></li>
+  <li><span>Leavers: disable</span></li>
+  <li class="here"><span>Log + summary</span></li>
+</ul>
+
+<h2 id="part-a">Part A · Local accounts (any Windows PC)</h2>
+
+<div class="task">
+<span class="task-tag">Task 1</span>
+<h3 id="t1">Script header, log and results</h3>
+<div class="code"><div class="code-head">powershell · users-local.ps1</div><pre><code class="language-powershell">#Requires -RunAsAdministrator
+[CmdletBinding(SupportsShouldProcess)]
+param(
+    [string]$JoinersCsv = (Join-Path $PSScriptRoot 'datasets/new_users.csv'),
+    [string]$LeaversTxt = (Join-Path $PSScriptRoot 'datasets/leavers.txt')
+)
+$log     = Join-Path $PSScriptRoot "logs/users-$(Get-Date -Format yyyyMMdd).log"
+$summary = [System.Collections.Generic.List[object]]::new()
+
+function Write-Log {
+    param([string]$Msg)
+    New-Item -ItemType Directory (Split-Path $log) -Force -WhatIf:$false | Out-Null
+    $line = "{0:HH:mm:ss} {1}" -f (Get-Date), $Msg
+    Add-Content $log $line -WhatIf:$false
+    Write-Host $line
+}
+function Add-Summary { param($User, $Action, $Detail) $summary.Add([pscustomobject]@{ User = $User; Action = $Action; Detail = $Detail }) }
+
+# Local names: 'lab' + first name (max 20 chars, lab prefix = easy clean-up)
+function Get-LocalName { param([string]$First) ('lab' + $First).ToLower() }
+
+$pw = ConvertTo-SecureString 'Lab@Pass2026!' -AsPlainText -Force      # LAB ONLY
+Write-Log "=== Run started (WhatIf: $([bool]$WhatIfPreference)) ==="</code></pre></div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 2</span>
+<h3 id="t2">Department groups, then joiners</h3>
+<div class="code"><div class="code-head">powershell · users-local.ps1 (add)</div><pre><code class="language-powershell">$joiners = Import-Csv $JoinersCsv
+
+foreach ($dept in $joiners.Department | Sort-Object -Unique) {
+    $group = "Lab-$dept"
+    if (-not (Get-LocalGroup -Name $group -ErrorAction SilentlyContinue)) {
+        if ($PSCmdlet.ShouldProcess($group, 'Create local group')) {
+            New-LocalGroup -Name $group -Description "CBCS lab $dept" | Out-Null
+            Write-Log "GROUP   created $group"
+        }
+    }
+}
+
+foreach ($j in $joiners) {
+    $name = Get-LocalName $j.FirstName
+    if (Get-LocalUser -Name $name -ErrorAction SilentlyContinue) {
+        Write-Log "SKIP    $name already exists"; Add-Summary $name 'Skipped' 'exists'; continue
+    }
+    if ($PSCmdlet.ShouldProcess($name, 'Create local user')) {
+        try {
+            New-LocalUser -Name $name -Password $pw -FullName "$($j.FirstName) $($j.LastName)" `
+                -Description "$($j.Department) - $($j.Title)" -ErrorAction Stop | Out-Null
+            Add-LocalGroupMember -Group "Lab-$($j.Department)" -Member $name
+            Write-Log "CREATE  $name -&gt; Lab-$($j.Department)"
+            Add-Summary $name 'Created' "Lab-$($j.Department)"
+        }
+        catch {
+            Write-Log "ERROR   $name $($_.Exception.Message)"; Add-Summary $name 'Failed' $_.Exception.Message
+        }
+    }
+}</code></pre></div>
+<div class="callout note"><span class="ct">Must change password?</span>Local accounts have no simple switch for this. A common trick is <code>net user labaarav /logonpasswordchg:yes</code>. AD has <code>-ChangePasswordAtLogon</code> (Part B).</div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 3</span>
+<h3 id="t3">Leavers</h3>
+<div class="code"><div class="code-head">powershell · users-local.ps1 (add)</div><pre><code class="language-powershell">foreach ($upn in Get-Content $LeaversTxt | Where-Object { $_.Trim() }) {
+    $name = Get-LocalName ($upn.Split('.')[0])          # kabir.singh -&gt; labkabir
+    $user = Get-LocalUser -Name $name -ErrorAction SilentlyContinue
+    if (-not $user)        { Write-Log "MISSING $name"; Add-Summary $name 'Missing' ''; continue }
+    if (-not $user.Enabled){ Write-Log "SKIP    $name already disabled"; continue }
+
+    if ($PSCmdlet.ShouldProcess($name, 'Disable leaver')) {
+        Disable-LocalUser -Name $name
+        Set-LocalUser -Name $name -Description "LEFT $(Get-Date -Format yyyy-MM-dd) | $($user.Description)"
+        Get-LocalGroup -Name 'Lab-*' | ForEach-Object {
+            Remove-LocalGroupMember -Group $_.Name -Member $name -ErrorAction SilentlyContinue
+        }
+        Write-Log "DISABLE $name"
+        Add-Summary $name 'Disabled' 'removed from Lab-* groups'
+    }
+}
+
+$summary | Export-Csv (Join-Path $PSScriptRoot "logs/users-summary-$(Get-Date -Format yyyyMMdd-HHmm).csv") -WhatIf:$false
+$summary | Group-Object Action | Select-Object Name, Count | Format-Table | Out-Host
+Write-Log '=== Run finished ==='</code></pre></div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 4</span>
+<h3 id="t4">Preview, run, re-run</h3>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">.\users-local.ps1 -WhatIf        # 1. preview
+.\users-local.ps1                # 2. for real
+.\users-local.ps1                # 3. again: nothing new should happen
+Get-LocalUser -Name 'lab*' | Select-Object Name, Enabled, Description</code></pre></div>
+<div class="output"><div class="out-head">output · run 2 (end)</div><pre>13:40:02 CREATE  labananya -&gt; Lab-Sales
+13:40:02 DISABLE labkabir
+13:40:02 DISABLE labisha
+
+Name     Count
+----     -----
+Created      8
+Disabled     2</pre></div>
+<div class="output"><div class="out-head">output · run 3, then the users</div><pre>13:41:10 SKIP    labaarav already exists
+...
+13:41:10 SKIP    labkabir already disabled
+13:41:10 SKIP    labisha already disabled
+
+Name      Enabled Description
+----      ------- -----------
+labaarav     True IT - Support Engineer
+labananya    True Sales - Sales Manager
+labisha     False LEFT 2026-12-05 | HR - Recruiter
+labkabir    False LEFT 2026-12-05 | Sales - Sales Executive
+...</pre></div>
+<p>Run 3 changes nothing. That is idempotency, and it's what makes the script safe to schedule.</p>
+</div>
+
+<h2 id="part-b">Part B · Active Directory (domain lab)</h2>
+
+<div class="task">
+<span class="task-tag">Task 5</span>
+<h3 id="t5">OUs and department groups</h3>
+<div class="code"><div class="code-head">powershell · users-ad.ps1 (start)</div><pre><code class="language-powershell">#Requires -Modules ActiveDirectory
+[CmdletBinding(SupportsShouldProcess)]
+param(
+    [string]$JoinersCsv = (Join-Path $PSScriptRoot 'datasets/new_users.csv'),
+    [string]$LeaversTxt = (Join-Path $PSScriptRoot 'datasets/leavers.txt'),
+    [string]$Domain     = 'DC=cbcs,DC=local',
+    [string]$UpnSuffix  = 'cbcs.local'
+)
+$staff   = "OU=Staff,$Domain"
+$joiners = Import-Csv $JoinersCsv
+
+function Confirm-OU {
+    param([string]$Name, [string]$Path)
+    if (-not (Get-ADOrganizationalUnit -Filter "Name -eq '$Name'" -SearchBase $Path -SearchScope OneLevel)) {
+        New-ADOrganizationalUnit -Name $Name -Path $Path -ProtectedFromAccidentalDeletion $false
+        Write-Host "OU      $Name"
+    }
+}
+Confirm-OU -Name 'Staff' -Path $Domain
+Confirm-OU -Name 'Disabled' -Path $Domain
+foreach ($dept in $joiners.Department | Sort-Object -Unique) {
+    Confirm-OU -Name $dept -Path $staff
+    if (-not (Get-ADGroup -Filter "Name -eq '$dept-Team'")) {
+        New-ADGroup -Name "$dept-Team" -GroupScope Global -Path "OU=$dept,$staff"
+        Write-Host "GROUP   $dept-Team"
+    }
+}</code></pre></div>
+<p><code>New-ADOrganizationalUnit</code> and <code>New-ADGroup</code> honour <code>-WhatIf</code> by themselves, because the script's <code>-WhatIf</code> flows down to them.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 6</span>
+<h3 id="t6">Joiners with splatting</h3>
+<div class="code"><div class="code-head">powershell · users-ad.ps1 (add)</div><pre><code class="language-powershell">$initial = Read-Host 'Initial password for all joiners' -AsSecureString
+
+foreach ($j in $joiners) {
+    $sam = ('{0}.{1}' -f $j.FirstName, $j.LastName).ToLower()
+    if (Get-ADUser -Filter "SamAccountName -eq '$sam'") { Write-Host "SKIP    $sam"; continue }
+
+    $user = @{
+        Name                  = "$($j.FirstName) $($j.LastName)"
+        GivenName             = $j.FirstName
+        Surname               = $j.LastName
+        SamAccountName        = $sam
+        UserPrincipalName     = "$sam@$UpnSuffix"
+        EmailAddress          = "$sam@$UpnSuffix"
+        Department            = $j.Department
+        Title                 = $j.Title
+        City                  = $j.City
+        Path                  = "OU=$($j.Department),$staff"
+        AccountPassword       = $initial
+        ChangePasswordAtLogon = $true
+        Enabled               = $true
+    }
+    try {
+        New-ADUser @user -ErrorAction Stop
+        Add-ADGroupMember -Identity "$($j.Department)-Team" -Members $sam
+        Write-Host "CREATE  $sam -&gt; $($j.Department)-Team" -ForegroundColor Green
+    }
+    catch { Write-Host "ERROR   $sam $($_.Exception.Message)" -ForegroundColor Red }
+}</code></pre></div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 7</span>
+<h3 id="t7">Leavers: disable, strip groups, move</h3>
+<div class="code"><div class="code-head">powershell · users-ad.ps1 (add)</div><pre><code class="language-powershell">foreach ($sam in Get-Content $LeaversTxt | Where-Object { $_.Trim() }) {
+    $u = Get-ADUser -Filter "SamAccountName -eq '$sam'" -Properties MemberOf, Description
+    if (-not $u) { Write-Host "MISSING $sam"; continue }
+
+    Disable-ADAccount -Identity $u
+    Set-ADUser -Identity $u -Description "LEFT $(Get-Date -Format yyyy-MM-dd) | $($u.Description)"
+    foreach ($g in $u.MemberOf) {                       # every group except Domain Users
+        Remove-ADGroupMember -Identity $g -Members $u -Confirm:$false
+    }
+    $u | Move-ADObject -TargetPath "OU=Disabled,$Domain"
+    Write-Host "DISABLE $sam" -ForegroundColor Yellow
+}
+
+# report
+Get-ADUser -Filter * -SearchBase $staff -Properties Department, Enabled |
+    Select-Object SamAccountName, Department, Enabled | Sort-Object Department |
+    Export-Csv (Join-Path $PSScriptRoot 'reports/ad-users.csv')</code></pre></div>
+<div class="code"><div class="code-head">powershell · domain admin</div><pre><code class="language-powershell">.\users-ad.ps1 -WhatIf
+.\users-ad.ps1
+Get-ADGroupMember IT-Team | Select-Object Name
+Search-ADAccount -AccountDisabled -UsersOnly | Select-Object Name, DistinguishedName</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Name
+----
+Aarav Sharma
+Sneha Iyer
+
+Name        DistinguishedName
+----        -----------------
+Kabir Singh CN=Kabir Singh,OU=Disabled,DC=cbcs,DC=local
+Isha Patel  CN=Isha Patel,OU=Disabled,DC=cbcs,DC=local</pre></div>
+</div>
+
+<h2 id="challenge">Challenge</h2>
+<ol class="steps">
+  <li><strong>Mover:</strong> write <code>Move-Employee -Sam rohan.mehta -NewDepartment Sales</code> that updates Department, moves the OU and swaps the <code>*-Team</code> group.</li>
+  <li>Generate a different random password per joiner (Lab 1's <code>New-RandomPassword</code>) and save them to a CSV that only admins can read.</li>
+  <li>Use the GUI form from Lab 4 as the input instead of <code>new_users.csv</code>.</li>
+</ol>
+
+<h2 id="cleanup">Clean up</h2>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell"># Part A
+Get-LocalUser  -Name 'lab*'  | Remove-LocalUser
+Get-LocalGroup -Name 'Lab-*' | Remove-LocalGroup
+# Part B (lab domain only!)
+Get-ADUser -Filter * -SearchBase 'OU=Staff,DC=cbcs,DC=local'    | Remove-ADUser -Confirm:$false
+Get-ADUser -Filter * -SearchBase 'OU=Disabled,DC=cbcs,DC=local' | Remove-ADUser -Confirm:$false</code></pre></div>
+
+<h2 id="viva">Viva questions</h2>
+<details><summary>Why disable leavers instead of deleting them?</summary><p>A deleted account can't easily be restored, and its files, mailbox and audit history lose their owner. Disabling blocks log-on at once but keeps everything for a review period.</p></details>
+<details><summary>How does the script support <code>-WhatIf</code> everywhere?</summary><p><code>[CmdletBinding(SupportsShouldProcess)]</code> on the script sets <code>$WhatIfPreference</code>, which flows into cmdlets like <code>New-ADUser</code>. The script also wraps its own steps in <code>$PSCmdlet.ShouldProcess()</code>.</p></details>
+<details><summary>Why add users to groups instead of giving users permissions directly?</summary><p>Permissions stay on the group. When people join, move or leave, only group membership changes.</p></details>
+<details><summary>What makes the joiner step idempotent?</summary><p>It checks whether the account already exists and skips it, so re-running never makes duplicates or errors.</p></details>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

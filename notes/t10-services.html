@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10 · Services</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t10">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 10</div>
+<h1>Services</h1>
+<p class="lead">Printing, Windows Update, remoting and web servers all run as services. Admins check, start, stop, restart and reconfigure them every day.</p>
+<div class="meta-row"><span class="pill">Topic 10</span><span class="pill grey">~30 min</span><span class="pill grey">Windows</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="../prereqs/p5-how-windows-runs.html">P5 How Windows runs things</a><a href="t09-processes.html">09 Processes</a><a href="../prereqs/p2-lab-setup.html">P2 Admin window</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>A service has a <strong>Status</strong> (Running/Stopped, right now) and a <strong>StartType</strong> (Automatic/Manual/Disabled, at boot). <code>Start/Stop/Restart-Service</code> change the first. <code>Set-Service -StartupType</code> changes the second.</p></div>
+
+<h2 id="get">Look at services</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-Service -Name Spooler, W32Time, BITS
+Get-Service -DisplayName '*update*'</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Status   Name               DisplayName
+------   ----               -----------
+Running  Spooler            Print Spooler
+Stopped  W32Time            Windows Time
+Running  BITS               Background Intelligent Transfer Ser...
+
+Status   Name               DisplayName
+------   ----               -----------
+Running  wuauserv           Windows Update</pre></div>
+
+<h3 id="props">More properties</h3>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-Service Spooler | Select-Object Name, Status, StartType, UserName, ServicesDependedOn</code></pre></div>
+<div class="output"><div class="out-head">output · PowerShell 7</div><pre>Name               : Spooler
+Status             : Running
+StartType          : Automatic
+UserName           : LocalSystem
+ServicesDependedOn : {RPCSS, http}</pre></div>
+
+<h3 id="filter">Useful filters</h3>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell"># Automatic services that are NOT running: usually a problem
+Get-Service | Where-Object { $_.StartType -eq 'Automatic' -and $_.Status -ne 'Running' } |
+    Select-Object Name, DisplayName, Status
+
+# How many running vs stopped?
+Get-Service | Group-Object Status | Select-Object Name, Count</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Name           DisplayName                       Status
+----           -----------                       ------
+edgeupdate     Microsoft Edge Update Service     Stopped
+sppsvc         Software Protection               Stopped
+
+Name    Count
+----    -----
+Running   112
+Stopped   164</pre></div>
+<div class="callout note"><span class="ct">Note</span>Some Automatic services stop on purpose after doing their job (Edge Update, Software Protection). Know which are normal on your machines.</div>
+
+<h2 id="control">Start, stop, restart</h2>
+<p>These need an <strong>admin</strong> window.</p>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">Stop-Service -Name Spooler -WhatIf
+Stop-Service -Name Spooler
+Start-Service -Name Spooler
+Restart-Service -Name Spooler -PassThru</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>What if: Performing the operation "Stop-Service" on target "Print Spooler (Spooler)".
+
+Status   Name               DisplayName
+------   ----               -----------
+Running  Spooler            Print Spooler</pre></div>
+<div class="callout warn"><span class="ct">Dependencies</span>If other services depend on it, <code>Stop-Service</code> refuses. Add <code>-Force</code> to stop the dependants too. Check first: <code>(Get-Service Spooler).DependentServices</code>.</div>
+<div class="callout note"><span class="ct">Not admin?</span>You get <code>Service 'Print Spooler (Spooler)' cannot be stopped due to the following error: Cannot open Spooler service on computer '.'</code>. Open an admin window.</div>
+
+<h2 id="config">Change the start-up type</h2>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">Set-Service -Name W32Time -StartupType Automatic
+Get-Service W32Time | Select-Object Name, StartType</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Name    StartType
+----    ---------
+W32Time Automatic</pre></div>
+<div class="table-wrap"><table>
+<tr><th>StartupType</th><th>At boot</th></tr>
+<tr><td><code>Automatic</code></td><td>Starts</td></tr>
+<tr><td><code>AutomaticDelayedStart</code></td><td>Starts a little after boot (PS 7)</td></tr>
+<tr><td><code>Manual</code></td><td>Starts only when asked</td></tr>
+<tr><td><code>Disabled</code></td><td>Cannot be started</td></tr>
+</table></div>
+
+<h2 id="wait">Wait for the right state</h2>
+<p>Starting a big service can take seconds. Wait before the next step.</p>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">$svc = Get-Service Spooler
+Start-Service $svc.Name
+$svc.WaitForStatus('Running', '00:00:30')     # wait up to 30 s
+"Spooler is $((Get-Service Spooler).Status)"</code></pre></div>
+
+<h2 id="linux">Linux note</h2>
+<p>On Linux, services are systemd units. <code>Get-Service</code> doesn't exist there; call <code>systemctl</code> from PowerShell: <code>systemctl status ssh</code>, <code>sudo systemctl restart ssh</code>.</p>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Self-healing service check</h3>
+<p>Every 15 minutes, check a list of important services. If one is stopped, start it and record what you did. This is the heart of <a href="../labs/lab05-health-check.html">Lab 5</a>.</p>
+<div class="code"><div class="code-head">powershell · heal-services.ps1 · admin</div><pre><code class="language-powershell">$cfg = Get-Content datasets/monitor.json -Raw | ConvertFrom-Json
+foreach ($name in $cfg.Services) {
+    $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+    if (-not $svc) { Write-Warning "$name not installed"; continue }
+    if ($svc.Status -ne 'Running') {
+        try {
+            Start-Service -Name $name -ErrorAction Stop
+            "$(Get-Date -Format s)  STARTED  $name" | Add-Content heal.log
+        }
+        catch {
+            "$(Get-Date -Format s)  FAILED   $name  $($_.Exception.Message)" | Add-Content heal.log
+        }
+    }
+}</code></pre></div>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>List all running services whose name starts with <code>Win</code>.</li>
+  <li>Show what the <code>Spooler</code> service depends on.</li>
+  <li>(Admin) Restart Spooler with <code>-WhatIf</code>, then for real.</li>
+  <li>Count services by StartType.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-Service -Name Win* | Where-Object Status -eq 'Running'
+(Get-Service Spooler).ServicesDependedOn
+Restart-Service Spooler -WhatIf; Restart-Service Spooler
+Get-Service | Group-Object StartType | Select-Object Name, Count</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li><code>Get-Service</code>: Name, DisplayName, Status, StartType.</li>
+  <li><code>Start</code> / <code>Stop</code> / <code>Restart-Service</code> need admin; <code>-Force</code> for dependants.</li>
+  <li><code>Set-Service -StartupType</code> changes boot behaviour.</li>
+  <li>Find trouble: Automatic but not Running.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>What is the difference between a service's Status and its StartType?</strong> Status is its current state (Running or Stopped). StartType decides what happens at boot (Automatic, Manual or Disabled). A service can be Automatic but currently Stopped, for example after a crash.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

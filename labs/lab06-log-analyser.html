@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab 6 · Log analyser</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="lab06">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Labs / Lab 6</div>
+<h1>Lab 6: Log analyser</h1>
+<p class="lead">Build <code>analyse-log.ps1</code>. It turns <code>app.log</code> into objects, summarises it, detects three kinds of trouble, and writes a CSV of errors plus an HTML report.</p>
+<div class="meta-row"><span class="pill">Lab 6</span><span class="pill grey">Advanced</span><span class="pill grey">~75 min</span><span class="pill grey">Any OS (Task 5: Windows)</span></div>
+
+<div class="prereq"><span class="ct">Topics used:</span><a href="../notes/t13-logs.html">13 Logs</a><a href="../notes/t03-file-handling.html">03 Files</a><a href="../notes/t04-csv.html">04 CSV</a><a href="../notes/t02-advanced-functions.html">02 Validation</a></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> "Anything bad happen yesterday?"</h3>
+<p>Every morning someone scrolls through hundreds of log lines looking for problems. Your script reads the log, counts what matters, and lists only the <strong>findings</strong>: repeated failed log-ins, disks nearly full, slow database queries.</p>
+</div>
+
+<h2 id="aim">Aim</h2>
+<ul class="check">
+  <li>Parse a text log with a named-group regex.</li>
+  <li>Count by level, by server and level, and by hour.</li>
+  <li>Write small "detectors" that pull numbers out of messages.</li>
+  <li>Produce CSV and HTML reports.</li>
+</ul>
+
+<h2 id="plan">Plan</h2>
+<ul class="flow">
+  <li><span>Parse</span></li>
+  <li><span>Summarise</span></li>
+  <li><span>Detect</span></li>
+  <li><span>Report</span></li>
+  <li class="here"><span>+ Event log</span></li>
+</ul>
+
+<h2 id="tasks">Tasks</h2>
+
+<div class="task">
+<span class="task-tag">Task 1</span>
+<h3 id="t1">Parameters and parsing</h3>
+<div class="code"><div class="code-head">powershell · analyse-log.ps1</div><pre><code class="language-powershell">[CmdletBinding()]
+param(
+    [ValidateScript({ Test-Path $_ -PathType Leaf })]
+    [string]$LogPath = (Join-Path $PSScriptRoot 'datasets/app.log'),
+    [string]$ReportFolder = (Join-Path $PSScriptRoot 'reports'),
+    [ValidateRange(1, 100)]
+    [int]$FailLimit = 3
+)
+
+$pattern = '^(?&lt;Date&gt;\S+) (?&lt;Time&gt;\S+) \[(?&lt;Level&gt;\w+)\]\s+\[(?&lt;Server&gt;\w+)\] (?&lt;Message&gt;.+)$'
+$bad = 0
+$entries = foreach ($line in Get-Content $LogPath) {
+    if ($line -match $pattern) {
+        [pscustomobject]@{
+            Time    = [datetime]"$($Matches.Date) $($Matches.Time)"
+            Level   = $Matches.Level
+            Server  = $Matches.Server
+            Message = $Matches.Message
+        }
+    }
+    elseif ($line.Trim()) { $bad++ }          # count lines we could not read
+}
+Write-Host ("Parsed {0} entries ({1} unreadable) from {2:HH:mm} to {3:HH:mm}" -f `
+    $entries.Count, $bad, $entries[0].Time, $entries[-1].Time)</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Parsed 19 entries (0 unreadable) from 08:00 to 11:00</pre></div>
+<p>Real logs contain junk lines. Counting them, instead of failing, tells you if the format changed. <code>$entries[-1]</code> is the last item.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 2</span>
+<h3 id="t2">Summaries</h3>
+<div class="code"><div class="code-head">powershell · analyse-log.ps1 (add)</div><pre><code class="language-powershell">$byLevel  = $entries | Group-Object Level | Select-Object @{ n = 'Level'; e = { $_.Name } }, Count
+$byServer = $entries | Where-Object Level -ne 'INFO' | Group-Object Server, Level |
+    Select-Object @{ n = 'Server'; e = { $_.Values[0] } },
+                  @{ n = 'Level';  e = { $_.Values[1] } }, Count |
+    Sort-Object Server, Level
+$byLevel  | Format-Table | Out-Host
+$byServer | Format-Table | Out-Host</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Level Count
+----- -----
+ERROR     6
+INFO      9
+WARN      4
+
+Server Level Count
+------ ----- -----
+app01  ERROR     1
+db01   ERROR     1
+db01   WARN      2
+web01  ERROR     3
+web02  ERROR     1
+web02  WARN      2</pre></div>
+<p>Grouping by <strong>two</strong> properties gives one group per combination. <code>$_.Values</code> holds the two values.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 3</span>
+<h3 id="t3">Detectors</h3>
+<p>Each detector looks for one pattern, pulls a number out with a regex, and adds a finding when it crosses a limit.</p>
+<div class="code"><div class="code-head">powershell · analyse-log.ps1 (add)</div><pre><code class="language-powershell">$findings = [System.Collections.Generic.List[object]]::new()
+
+# 1. Same user failing to log in again and again
+$entries | Where-Object Message -like 'Login failed:*' |
+    Group-Object { ($_.Message -split ': ')[1] } |
+    Where-Object Count -ge $FailLimit | ForEach-Object {
+        $findings.Add([pscustomobject]@{ Type = 'Repeated login failure'; Detail = "$($_.Name) x$($_.Count)" })
+    }
+
+# 2. Disk usage 85% or more
+foreach ($e in $entries) {
+    if ($e.Message -match 'Disk usage at (?&lt;pct&gt;\d+)%' -and [int]$Matches.pct -ge 85) {
+        $findings.Add([pscustomobject]@{ Type = 'Disk nearly full'; Detail = "$($e.Server) $($Matches.pct)% at $($e.Time.ToString('HH:mm'))" })
+    }
+}
+
+# 3. Queries slower than 3 seconds
+foreach ($e in $entries) {
+    if ($e.Message -match 'took (?&lt;sec&gt;[\d.]+) s$' -and [double]$Matches.sec -gt 3) {
+        $findings.Add([pscustomobject]@{ Type = 'Slow query'; Detail = "$($e.Server) $($Matches.sec) s" })
+    }
+}
+$findings | Format-Table -AutoSize | Out-Host</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Type                   Detail
+----                   ------
+Repeated login failure kabir.singh x3
+Disk nearly full       web02 88% at 09:45
+Slow query             db01 3.4 s</pre></div>
+<p>The 82% disk warning and the 2.8 s query stay below their limits, so they are not findings. That is the point: <strong>signal, not noise</strong>.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 4</span>
+<h3 id="t4">Reports</h3>
+<div class="code"><div class="code-head">powershell · analyse-log.ps1 (add)</div><pre><code class="language-powershell">New-Item -ItemType Directory $ReportFolder -Force | Out-Null
+$stamp = Get-Date -Format 'yyyyMMdd-HHmm'
+
+$entries | Where-Object Level -eq 'ERROR' | Export-Csv (Join-Path $ReportFolder "errors-$stamp.csv")
+
+$css  = '&lt;style&gt;body{font-family:Segoe UI,Arial} td,th{border:1px solid #ccc;padding:4px 8px} table{border-collapse:collapse}&lt;/style&gt;'
+$body = @(
+    $byLevel  | ConvertTo-Html -Fragment -PreContent '&lt;h2&gt;Entries by level&lt;/h2&gt;'
+    $byServer | ConvertTo-Html -Fragment -PreContent '&lt;h2&gt;Warnings and errors by server&lt;/h2&gt;'
+    $findings | ConvertTo-Html -Fragment -PreContent '&lt;h2&gt;Findings&lt;/h2&gt;'
+) -join "`n"
+ConvertTo-Html -Title 'Log report' -Head $css -Body "&lt;h1&gt;Log report: $(Split-Path $LogPath -Leaf)&lt;/h1&gt;$body" |
+    Set-Content (Join-Path $ReportFolder "log-report-$stamp.html")
+Write-Host "$($findings.Count) finding(s). Reports in $ReportFolder"</code></pre></div>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">./analyse-log.ps1
+Get-ChildItem reports -Name
+Get-Content (Get-ChildItem reports/errors-*.csv | Select-Object -Last 1) -TotalCount 3</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>3 finding(s). Reports in C:\unit6\reports
+errors-20261205-1026.csv
+log-report-20261205-1026.html
+"Time","Level","Server","Message"
+"01-12-2026 08:15:22","ERROR","web01","Login failed: kabir.singh"
+"01-12-2026 08:15:30","ERROR","web01","Login failed: kabir.singh"</pre></div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 5</span>
+<h3 id="t5">Add Windows event-log errors (Windows)</h3>
+<p>Add a section with System-log errors from the last 24 hours, using the fast filter from topic 13. Put it before the report step and add <code>$events</code> to the HTML body.</p>
+<div class="code"><div class="code-head">powershell · analyse-log.ps1 (add, Windows)</div><pre><code class="language-powershell">$events = @()
+if ($IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop') {
+    $events = Get-WinEvent -FilterHashtable @{
+        LogName = 'System'; Level = 2; StartTime = (Get-Date).AddDays(-1)
+    } -ErrorAction SilentlyContinue |
+        Group-Object ProviderName |
+        Sort-Object Count -Descending |
+        Select-Object @{ n = 'Source'; e = { $_.Name } }, Count
+}
+$events | Format-Table | Out-Host</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Source                    Count
+------                    -----
+Service Control Manager       3
+DistributedCOM                2</pre></div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 6</span>
+<h3 id="t6">Test the edge cases</h3>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">./analyse-log.ps1 -FailLimit 5            # the login finding disappears
+./analyse-log.ps1 -LogPath nope.log       # validation error
+Copy-Item datasets/app.log test.log
+Add-Content test.log 'garbage line'
+./analyse-log.ps1 -LogPath test.log       # 1 unreadable</code></pre></div>
+<div class="output"><div class="out-head">output · last run, first line</div><pre>Parsed 19 entries (1 unreadable) from 08:00 to 11:00</pre></div>
+</div>
+
+<h2 id="challenge">Challenge</h2>
+<ol class="steps">
+  <li>Add <code>-Since</code> (a <code>[datetime]</code>) to analyse only entries after a time.</li>
+  <li>Add a detector for "Backup finished in N s" that warns when a backup takes over 600 s.</li>
+  <li>Make the script <code>exit 1</code> when there are findings, ready for scheduling.</li>
+</ol>
+
+<h2 id="viva">Viva questions</h2>
+<details><summary>What does <code>(?&lt;pct&gt;\d+)</code> do in a regex?</summary><p>It captures one or more digits into a group named <code>pct</code>. After a successful <code>-match</code>, the value is in <code>$Matches.pct</code>.</p></details>
+<details><summary>Why convert <code>$Matches.pct</code> with <code>[int]</code> before comparing?</summary><p>Regex captures are strings. Comparing text would give wrong answers, such as "9" being greater than "85".</p></details>
+<details><summary>Why count unreadable lines instead of ignoring them?</summary><p>A sudden rise in unreadable lines shows the log format has changed, and the analyser may be missing real problems.</p></details>
+<details><summary>Why use a <code>List[object]</code> for findings?</summary><p>Several detectors add to it one item at a time, and <code>.Add()</code> on a list is cheap. With a normal array, <code>+=</code> copies the whole array every time.</p></details>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

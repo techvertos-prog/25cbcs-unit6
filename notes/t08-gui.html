@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>08 · GUI scripting</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t08">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 08</div>
+<h1>GUI scripting</h1>
+<p class="lead">Some users will never open a console. With Windows Forms you can give a script a real window, with text boxes, drop-downs and buttons, in about 40 lines.</p>
+<div class="meta-row"><span class="pill">Topic 08</span><span class="pill grey">~40 min</span><span class="pill grey">Windows</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="t07-menus-prompts.html">07 Menus &amp; prompts</a><a href="../prereqs/p3-building-objects.html">P3 Objects</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>A GUI is <strong>event-driven</strong>. You build the window, attach code to events ("when the button is clicked, run this"), then call <code>ShowDialog()</code>. After that, PowerShell waits and reacts to clicks.</p></div>
+
+<h2 id="how">How a GUI script flows</h2>
+<ul class="flow">
+  <li><span>Load Forms library</span></li>
+  <li><span>Create form</span></li>
+  <li><span>Add controls</span></li>
+  <li><span>Add_Click { … }</span></li>
+  <li class="here"><span>ShowDialog()</span></li>
+</ul>
+<div class="table-wrap"><table>
+<tr><th>Option</th><th>Effort</th><th>Good for</th></tr>
+<tr><td><code>[MessageBox]::Show()</code></td><td>1 line</td><td>Alerts, yes/no</td></tr>
+<tr><td><code>Out-GridView</code></td><td>1 line</td><td>Pick from a table (topic 07)</td></tr>
+<tr><td><strong>Windows Forms</strong></td><td>30–100 lines</td><td>Small tools with input fields, used on this page</td></tr>
+<tr><td>WPF + XAML</td><td>More</td><td>Modern-looking, larger apps</td></tr>
+</table></div>
+
+<h2 id="msgbox">Step 1: a message box</h2>
+<div class="code"><div class="code-head">powershell · Windows</div><pre><code class="language-powershell">Add-Type -AssemblyName System.Windows.Forms
+[System.Windows.Forms.MessageBox]::Show('Backup finished.', 'Lab Tools', 'OK', 'Information')
+
+$r = [System.Windows.Forms.MessageBox]::Show('Restart the spooler?', 'Confirm', 'YesNo', 'Question')
+if ($r -eq 'Yes') { 'User said yes' }</code></pre></div>
+<div class="output"><div class="out-head">output · after clicking OK, then Yes</div><pre>OK
+User said yes</pre></div>
+<p><code>Add-Type</code> loads the .NET library that draws windows. Do it once, at the top of the script.</p>
+
+<h2 id="controls">The common controls</h2>
+<div class="table-wrap"><table>
+<tr><th>Control</th><th>Looks like</th><th>Read its value</th></tr>
+<tr><td><code>Label</code></td><td>Fixed text</td><td><code>.Text</code></td></tr>
+<tr><td><code>TextBox</code></td><td>Typing box</td><td><code>.Text</code></td></tr>
+<tr><td><code>Button</code></td><td>Clickable button</td><td>event <code>Add_Click</code></td></tr>
+<tr><td><code>ComboBox</code></td><td>Drop-down list</td><td><code>.SelectedItem</code></td></tr>
+<tr><td><code>CheckBox</code></td><td>Tick box</td><td><code>.Checked</code> (True/False)</td></tr>
+<tr><td><code>ListBox</code></td><td>List of lines</td><td><code>.Items.Add()</code>, <code>.SelectedItem</code></td></tr>
+<tr><td><code>DataGridView</code></td><td>Table</td><td><code>.DataSource</code></td></tr>
+</table></div>
+<p>Every control has <code>.Location</code> (x, y from the top-left, in pixels) and <code>.Size</code> (width, height).</p>
+
+<h2 id="form">Step 2: a service checker window</h2>
+<div class="code"><div class="code-head">powershell · service-checker.ps1 · Windows</div><pre><code class="language-powershell">Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+
+# --- the window ---
+$form               = New-Object System.Windows.Forms.Form
+$form.Text          = 'Service checker'
+$form.Size          = New-Object System.Drawing.Size(360, 200)
+$form.StartPosition = 'CenterScreen'
+
+# --- a label and a text box ---
+$lbl          = New-Object System.Windows.Forms.Label
+$lbl.Text     = 'Service name:'
+$lbl.Location = New-Object System.Drawing.Point(20, 25)
+$lbl.AutoSize = $true
+
+$txt          = New-Object System.Windows.Forms.TextBox
+$txt.Location = New-Object System.Drawing.Point(120, 22)
+$txt.Width    = 200
+$txt.Text     = 'Spooler'
+
+# --- a button and a result label ---
+$btn          = New-Object System.Windows.Forms.Button
+$btn.Text     = 'Check'
+$btn.Location = New-Object System.Drawing.Point(120, 60)
+
+$result          = New-Object System.Windows.Forms.Label
+$result.Location = New-Object System.Drawing.Point(20, 105)
+$result.AutoSize = $true
+$result.Font     = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
+
+# --- what happens on click ---
+$btn.Add_Click({
+    $svc = Get-Service -Name $txt.Text -ErrorAction SilentlyContinue
+    if (-not $svc) {
+        $result.Text      = "No service called '$($txt.Text)'"
+        $result.ForeColor = 'DarkOrange'
+    }
+    elseif ($svc.Status -eq 'Running') {
+        $result.Text      = "$($svc.DisplayName) is RUNNING"
+        $result.ForeColor = 'Green'
+    }
+    else {
+        $result.Text      = "$($svc.DisplayName) is $($svc.Status)"
+        $result.ForeColor = 'Red'
+    }
+})
+
+$form.Controls.AddRange(@($lbl, $txt, $btn, $result))
+$form.AcceptButton = $btn          # Enter key = click Check
+[void]$form.ShowDialog()</code></pre></div>
+<div class="output"><div class="out-head">window · after clicking Check</div><pre>┌─ Service checker ─────────────────────┐
+│                                       │
+│ Service name:  [ Spooler            ] │
+│                [ Check ]              │
+│                                       │
+│ Print Spooler is RUNNING   (green)    │
+└───────────────────────────────────────┘</pre></div>
+<div class="callout note"><span class="ct">Why [void]?</span><code>ShowDialog()</code> returns a result such as <code>Cancel</code> when the window closes. <code>[void]</code> hides it so it is not printed.</div>
+
+<h2 id="combo">Step 3: drop-downs and tick boxes</h2>
+<div class="code"><div class="code-head">powershell · Windows</div><pre><code class="language-powershell">$dept = New-Object System.Windows.Forms.ComboBox
+$dept.DropDownStyle = 'DropDownList'                 # no free typing
+$dept.Items.AddRange(@('IT', 'HR', 'Finance', 'Sales'))
+$dept.SelectedIndex = 0
+
+$chk = New-Object System.Windows.Forms.CheckBox
+$chk.Text = 'Send welcome e-mail'
+
+# later, inside a click handler:
+"$($dept.SelectedItem) / e-mail: $($chk.Checked)"</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>HR / e-mail: True</pre></div>
+
+<h2 id="grid">Step 4: show a table of objects</h2>
+<div class="code"><div class="code-head">powershell · Windows</div><pre><code class="language-powershell">$grid = New-Object System.Windows.Forms.DataGridView
+$grid.Dock = 'Fill'
+$grid.ReadOnly = $true
+$data = Get-Service | Select-Object Status, Name, DisplayName
+$grid.DataSource = [System.Collections.ArrayList]@($data)</code></pre></div>
+<p>The <code>[System.Collections.ArrayList]</code> wrapper is needed so the grid can display the PowerShell objects.</p>
+
+<h2 id="run">Running a GUI script</h2>
+<div class="table-wrap"><table>
+<tr><th>How</th><th>Command / step</th></tr>
+<tr><td>From a console</td><td><code>.\service-checker.ps1</code></td></tr>
+<tr><td>Without the black console window</td><td><code>pwsh -WindowStyle Hidden -File .\service-checker.ps1</code></td></tr>
+<tr><td>Desktop shortcut for users</td><td>Target: <code>pwsh.exe -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Tools\service-checker.ps1"</code></td></tr>
+</table></div>
+<div class="callout warn"><span class="ct">Common mistakes</span>
+<ul>
+<li>Forgetting <code>$form.Controls.Add(...)</code>: the control exists but is not shown.</li>
+<li>Calling <code>ShowDialog()</code> <em>before</em> adding controls or events.</li>
+<li>Long work inside <code>Add_Click</code> freezes the window. Keep handlers short, or show a "Please wait…" label first.</li>
+</ul></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Self-service for the front office</h3>
+<p>Reception staff keep calling IT because "the printer is stuck". You give them a desktop shortcut to a small window with one button, <strong>Fix printer</strong>. It restarts the Spooler service and shows a green "Fixed" message. IT gets fewer calls, and staff never see a console. In <a href="../labs/lab04-gui-form.html">Lab 4</a> you build a bigger form for entering new joiners.</p>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Show a message box with your name as the title.</li>
+  <li>In the service checker, add a <strong>Start</strong> button that runs <code>Start-Service</code> on the typed name (test with <code>-WhatIf</code> first).</li>
+  <li>Add a ComboBox with three service names instead of the TextBox.</li>
+</ol>
+<details><summary>Hint for 2</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$start = New-Object System.Windows.Forms.Button
+$start.Text = 'Start'
+$start.Location = New-Object System.Drawing.Point(210, 60)
+$start.Add_Click({
+    try   { Start-Service -Name $txt.Text -ErrorAction Stop; $result.Text = 'Started' }
+    catch { $result.Text = $_.Exception.Message; $result.ForeColor = 'Red' }
+})
+$form.Controls.Add($start)</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li><code>Add-Type -AssemblyName System.Windows.Forms, System.Drawing</code> first.</li>
+  <li>Form → controls (Location, Size, Text) → <code>$form.Controls.Add</code>.</li>
+  <li>Events: <code>$btn.Add_Click({ ... })</code>.</li>
+  <li><code>[void]$form.ShowDialog()</code> shows the window and waits.</li>
+  <li>Windows only; use <code>-WindowStyle Hidden</code> to hide the console.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>What does event-driven mean in GUI scripting?</strong> The script doesn't run top to bottom and finish. It sets up controls and attaches script blocks to events such as a button click, then waits. Each block runs only when its event happens.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

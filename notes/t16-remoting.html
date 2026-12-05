@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>16 · PowerShell Remoting</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t16">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 16</div>
+<h1>PowerShell Remoting</h1>
+<p class="lead">Run commands on other computers as if you were sitting at them: one server interactively, or a hundred at once. No Remote Desktop needed.</p>
+<div class="meta-row"><span class="pill">Topic 16</span><span class="pill grey">~45 min</span><span class="pill grey">Windows (WinRM) · any OS (SSH)</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="../prereqs/p6-networks-domains.html">P6 Networks, domains &amp; credentials</a><a href="t14-jobs.html">14 Jobs ($using:)</a><a href="../prereqs/p2-lab-setup.html">P2 Admin window</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p><code>Invoke-Command -ComputerName A, B, C { … }</code> sends a script block to every computer <strong>in parallel</strong>. Each one runs it locally and sends back <strong>objects</strong>, each tagged with <code>PSComputerName</code>.</p></div>
+
+<h2 id="how">How it works</h2>
+<ul class="flow">
+  <li><span>Your PC</span></li>
+  <li><span>WinRM port 5985</span></li>
+  <li><span>Remote PC runs block</span></li>
+  <li class="here"><span>Objects come back</span></li>
+</ul>
+<div class="table-wrap"><table>
+<tr><th>Piece</th><th>Meaning</th></tr>
+<tr><td>WinRM</td><td>Windows Remote Management, the service that listens for remoting.</td></tr>
+<tr><td>Endpoint</td><td>The "door" a session connects to (<code>PowerShell.7</code>, <code>microsoft.powershell</code> for 5.1).</td></tr>
+<tr><td>Session</td><td>A live connection to one remote PowerShell.</td></tr>
+<tr><td>Authentication</td><td>Kerberos in a domain (easy); NTLM + TrustedHosts in a workgroup.</td></tr>
+</table></div>
+
+<h2 id="enable">Step 1: turn it on (target machine, admin)</h2>
+<p>Windows <strong>Server</strong> has remoting on by default. Windows 10/11 needs one command.</p>
+<div class="code"><div class="code-head">powershell · admin, on the machine to be managed</div><pre><code class="language-powershell">Enable-PSRemoting -Force
+Test-WSMan localhost</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>wsmid           : http://schemas.dmtf.org/wbem/wsman/identity/1/wsmanidentity.xsd
+ProtocolVersion : http://schemas.dmtf.org/wbem/wsman/1/wsman.xsd
+ProductVendor   : Microsoft Corporation
+ProductVersion  : OS: 0.0.0 SP: 0.0 Stack: 3.0</pre></div>
+<p><code>Enable-PSRemoting</code> starts WinRM, sets it to Automatic, creates the listener and opens the firewall. In PowerShell 7 it also registers the <code>PowerShell.7</code> endpoint.</p>
+<div class="callout warn"><span class="ct">"Public network" error?</span>Remoting refuses to open the firewall on a network marked Public. Set your lab network to Private: <code>Set-NetConnectionProfile -NetworkCategory Private</code>, or use <code>Enable-PSRemoting -SkipNetworkProfileCheck</code>.</div>
+
+<h3 id="workgroup">Lab without a domain? TrustedHosts</h3>
+<p>Outside a domain, your PC must be told to trust the target (on <strong>your</strong> PC, admin):</p>
+<div class="code"><div class="code-head">powershell · admin, on your PC</div><pre><code class="language-powershell">Set-Item WSMan:\localhost\Client\TrustedHosts -Value 'web01,192.168.56.*' -Force
+Get-Item WSMan:\localhost\Client\TrustedHosts</code></pre></div>
+<div class="callout tip"><span class="ct">Practise on one PC</span>You can remote into <code>localhost</code> from an admin window. Every example below works with <code>-ComputerName localhost</code>.</div>
+
+<h2 id="one-to-one">Step 2: one-to-one, interactive</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Enter-PSSession -ComputerName localhost
+hostname
+Get-Service Spooler
+Exit-PSSession</code></pre></div>
+<div class="output"><div class="out-head">output · note the prompt</div><pre>[localhost]: PS C:\Users\you\Documents&gt; hostname
+LAB-PC07
+[localhost]: PS C:\Users\you\Documents&gt; Get-Service Spooler
+
+Status   Name               DisplayName
+------   ----               -----------
+Running  Spooler            Print Spooler
+
+[localhost]: PS C:\Users\you\Documents&gt; Exit-PSSession
+PS C:\unit6&gt;</pre></div>
+<p>The <code>[localhost]:</code> prefix reminds you that you are on another machine. It's like SSH.</p>
+
+<h2 id="one-to-many">Step 3: one-to-many with Invoke-Command</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Invoke-Command -ComputerName web01, web02, db01 -ScriptBlock {
+    Get-CimInstance Win32_OperatingSystem | Select-Object Caption, LastBootUpTime
+}</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Caption                            LastBootUpTime      PSComputerName RunspaceId
+-------                            --------------      -------------- ----------
+Microsoft Windows Server 2022 Std  01-12-2026 03:10:22 web01          7c1e…
+Microsoft Windows Server 2022 Std  28-11-2026 02:55:41 db01           19a4…
+Microsoft Windows Server 2022 Std  01-12-2026 03:12:05 web02          e02b…</pre></div>
+<p>Results arrive in whatever order the servers finish. Sort by <code>PSComputerName</code>, and hide noise with <code>| Select-Object * -ExcludeProperty RunspaceId</code>.</p>
+<div class="callout tip"><span class="ct">Filter remotely</span>Do <code>Where-Object</code> and <code>Select-Object</code> <strong>inside</strong> the script block. Then only small results cross the network.</div>
+
+<h3 id="using">Sending your values: $using:</h3>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$svc = 'Spooler'
+Invoke-Command -ComputerName localhost -ScriptBlock { Get-Service -Name $using:svc }</code></pre></div>
+<p>The same rule as jobs (topic 14): the remote side cannot see your variables without <code>$using:</code> or <code>-ArgumentList</code>.</p>
+
+<h3 id="script">Run a whole script file remotely</h3>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Invoke-Command -ComputerName web01, web02 -FilePath .\check-disks.ps1</code></pre></div>
+<p>The script is read on <strong>your</strong> PC and sent over, so it doesn't need to exist on the servers.</p>
+
+<h2 id="creds">Other credentials</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$cred = Get-Credential CBCS\admin
+Invoke-Command -ComputerName web01 -Credential $cred -ScriptBlock { whoami }</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>cbcs\admin</pre></div>
+
+<h2 id="sessions">Reusable sessions</h2>
+<p>Each <code>-ComputerName</code> call connects and disconnects. For many commands, open a session once and reuse it. Variables stay alive between calls.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$s = New-PSSession -ComputerName localhost
+Invoke-Command -Session $s { $start = Get-Date }
+Invoke-Command -Session $s { "Session alive since $start" }
+Copy-Item .\datasets\release -Destination C:\Temp\release -ToSession $s -Recurse   # copy files over
+Remove-PSSession $s</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Session alive since 05-12-2026 11:02:15</pre></div>
+<p><code>Copy-Item -ToSession</code> / <code>-FromSession</code> copy files over the remoting connection, with no file share needed (topic 20 uses this).</p>
+
+<h2 id="errors">When a computer is down</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$result = Invoke-Command -ComputerName localhost, web99 -ScriptBlock { hostname } `
+    -ErrorAction SilentlyContinue -ErrorVariable failed
+$result
+$failed | ForEach-Object { "FAILED: $($_.TargetObject)" }</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>LAB-PC07
+FAILED: web99</pre></div>
+<p>One dead server doesn't stop the others. <code>-ErrorVariable</code> collects the failures so you can report them.</p>
+
+<h2 id="ssh">PowerShell 7 over SSH</h2>
+<p>For Linux machines (or Windows with OpenSSH), use <code>-HostName</code> instead of <code>-ComputerName</code>:</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Invoke-Command -HostName labuser@linux01 -ScriptBlock { uname -a; $PSVersionTable.PSVersion }</code></pre></div>
+<p>The target needs <code>sshd</code> with a PowerShell subsystem line in <code>sshd_config</code>.</p>
+
+<div class="table-wrap"><table>
+<tr><th>Need</th><th>Use</th></tr>
+<tr><td>Explore one server by hand</td><td><code>Enter-PSSession</code></td></tr>
+<tr><td>Same command on many servers</td><td><code>Invoke-Command -ComputerName a, b, c</code></td></tr>
+<tr><td>Many commands, keep state</td><td><code>New-PSSession</code> + <code>-Session</code></td></tr>
+<tr><td>Long-running, don't wait</td><td><code>Invoke-Command … -AsJob</code></td></tr>
+<tr><td>Copy files</td><td><code>Copy-Item -ToSession</code></td></tr>
+</table></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Patch Tuesday check</h3>
+<p>After patching, the manager asks: "Did all 30 servers reboot, and is IIS running on the web servers?" One command answers it in seconds:</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$servers = (Import-Csv datasets/servers.csv).Name
+Invoke-Command -ComputerName $servers -ErrorAction SilentlyContinue -ScriptBlock {
+    [pscustomobject]@{
+        LastBoot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+        W3SVC    = (Get-Service W3SVC -ErrorAction SilentlyContinue).Status
+    }
+} | Select-Object PSComputerName, LastBoot, W3SVC | Sort-Object PSComputerName |
+    Export-Csv patch-check.csv</code></pre></div>
+<p>In <a href="../labs/lab08-remote-inventory.html">Lab 8</a> you collect a full hardware/software inventory this way.</p>
+</div>
+
+<h2 id="try">Try it (admin, localhost)</h2>
+<ol class="steps">
+  <li>Enable remoting and run <code>Test-WSMan localhost</code>.</li>
+  <li><code>Enter-PSSession localhost</code>, run <code>whoami</code>, exit.</li>
+  <li>Use <code>Invoke-Command</code> with <code>$using:</code> to get the status of a service named in a local variable.</li>
+  <li>Run against <code>localhost, nosuchpc</code> and report the failure with <code>-ErrorVariable</code>.</li>
+</ol>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li><code>Enable-PSRemoting</code> on the target; WinRM listens on 5985.</li>
+  <li><code>Enter-PSSession</code> = one machine, interactive.</li>
+  <li><code>Invoke-Command -ComputerName</code> = many machines, parallel, results tagged <code>PSComputerName</code>.</li>
+  <li><code>$using:</code> to send local values; <code>-Credential</code> for another account.</li>
+  <li><code>New-PSSession</code> for reuse; <code>Copy-Item -ToSession</code> for files.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>Difference between <code>Enter-PSSession</code> and <code>Invoke-Command</code>?</strong> <code>Enter-PSSession</code> opens an interactive prompt on one remote computer, for exploring by hand. <code>Invoke-Command</code> runs a script block on one or many computers at once, in parallel, and returns their output as objects to your session, so it can be scripted.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

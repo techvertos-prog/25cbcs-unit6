@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab 8 · Remote inventory</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="lab08">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Labs / Lab 8</div>
+<h1>Lab 8: Remote inventory</h1>
+<p class="lead">Collect hardware and software facts from every machine in <code>servers.csv</code> over PowerShell Remoting. Handle the ones that don't answer, and save one tidy inventory file.</p>
+<div class="meta-row"><span class="pill">Lab 8</span><span class="pill grey">Advanced</span><span class="pill grey">~75 min</span><span class="pill grey">Windows · admin</span></div>
+
+<div class="prereq"><span class="ct">Topics used:</span><a href="../notes/t16-remoting.html">16 Remoting</a><a href="../notes/t12-monitoring.html">12 CIM</a><a href="../notes/t11-registry.html">11 Registry</a><a href="../notes/t14-jobs.html">14 Jobs</a><a href="../prereqs/p6-networks-domains.html">P6 Networks</a></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> The auditor's spreadsheet</h3>
+<p>An auditor wants, by tomorrow, the model, serial number, RAM, Windows build, last reboot and installed software count of every server. Logging in to each one would take all day. With remoting, one script takes a minute. Servers that can't be reached are listed separately, not silently skipped.</p>
+</div>
+
+<div class="callout note"><span class="ct">One PC is enough</span><code>localhost</code> is a real remoting target. The other names in <code>servers.csv</code> don't exist in your lab, which is perfect for practising error handling. With a second VM, add its name (and see the Challenge).</div>
+
+<h2 id="aim">Aim</h2>
+<ul class="check">
+  <li>Enable and test WinRM.</li>
+  <li>Check each target is ready before connecting.</li>
+  <li>Run one inventory script block on many machines and collect objects.</li>
+  <li>Report failures separately, and use sessions and <code>-AsJob</code>.</li>
+</ul>
+
+<h2 id="plan">Plan</h2>
+<ul class="flow">
+  <li><span>Enable WinRM</span></li>
+  <li><span>Readiness test</span></li>
+  <li><span>Inventory block</span></li>
+  <li><span>Invoke on all</span></li>
+  <li class="here"><span>Export + failures</span></li>
+</ul>
+
+<h2 id="tasks">Tasks</h2>
+
+<div class="task">
+<span class="task-tag">Task 1</span>
+<h3 id="t1">Enable and explore</h3>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">Enable-PSRemoting -Force
+Test-WSMan localhost | Select-Object ProductVendor, ProductVersion
+Enter-PSSession localhost
+    hostname
+    Get-CimInstance Win32_BIOS | Select-Object SerialNumber
+Exit-PSSession</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>ProductVendor         ProductVersion
+-------------         --------------
+Microsoft Corporation OS: 0.0.0 SP: 0.0 Stack: 3.0
+
+[localhost]: PS C:\Users\you\Documents&gt; hostname
+LAB-PC07
+[localhost]: PS C:\Users\you\Documents&gt; Get-CimInstance Win32_BIOS | Select-Object SerialNumber
+SerialNumber
+------------
+PF3ABC12</pre></div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 2</span>
+<h3 id="t2">Who is ready?</h3>
+<p>Check address, door and key (P6) before the real work. This makes the failure report much more useful.</p>
+<div class="code"><div class="code-head">powershell · inventory.ps1</div><pre><code class="language-powershell">function Test-RemoteReady {
+    param([Parameter(Mandatory, ValueFromPipeline)][string]$ComputerName)
+    process {
+        $ping  = Test-Connection $ComputerName -Count 1 -Quiet -TimeoutSeconds 1
+        $wsman = [bool](Test-WSMan $ComputerName -ErrorAction SilentlyContinue)
+        [pscustomobject]@{
+            Computer = $ComputerName
+            Ping     = $ping
+            WinRM    = $wsman
+            Ready    = $wsman                      # WinRM is what actually matters
+        }
+    }
+}
+
+$names = (Import-Csv (Join-Path $PSScriptRoot 'datasets/servers.csv')).Name
+$check = $names | Test-RemoteReady
+$check | Format-Table | Out-Host</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Computer   Ping WinRM Ready
+--------   ---- ----- -----
+localhost  True  True  True
+web01     False False False
+web02     False False False
+db01      False False False
+app01     False False False</pre></div>
+<p>A server can block ping and still allow WinRM, so <code>Ready</code> depends on WinRM only.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 3</span>
+<h3 id="t3">The inventory script block</h3>
+<p>This block runs <strong>on each remote machine</strong>. It uses only local commands there and returns one object.</p>
+<div class="code"><div class="code-head">powershell · inventory.ps1 (add)</div><pre><code class="language-powershell">$inventoryBlock = {
+    $os   = Get-CimInstance Win32_OperatingSystem
+    $cs   = Get-CimInstance Win32_ComputerSystem
+    $bios = Get-CimInstance Win32_BIOS
+    $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID = 'C:'"
+    $apps = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                             'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' `
+                             -ErrorAction SilentlyContinue | Where-Object DisplayName
+
+    [pscustomobject]@{
+        Model      = $cs.Model
+        Serial     = $bios.SerialNumber
+        RAMGB      = [math]::Round($cs.TotalPhysicalMemory / 1GB)
+        OS         = $os.Caption
+        Build      = $os.BuildNumber
+        LastBoot   = $os.LastBootUpTime
+        CFreePct   = [math]::Round($disk.FreeSpace / $disk.Size * 100)
+        Apps       = @($apps).Count
+        Running    = @(Get-Service | Where-Object Status -eq 'Running').Count
+    }
+}</code></pre></div>
+<p>Test it locally first with the call operator: <code>&amp; $inventoryBlock</code>.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 4</span>
+<h3 id="t4">Run it everywhere, capture failures</h3>
+<div class="code"><div class="code-head">powershell · inventory.ps1 (add)</div><pre><code class="language-powershell">$ready = ($check | Where-Object Ready).Computer
+
+$inventory = Invoke-Command -ComputerName $ready -ScriptBlock $inventoryBlock `
+    -ErrorAction SilentlyContinue -ErrorVariable remoteErrors |
+    Select-Object @{ n = 'Computer'; e = { $_.PSComputerName } }, * -ExcludeProperty PSComputerName, RunspaceId, PSShowComputerName
+
+$failed = @(
+    $check | Where-Object { -not $_.Ready } | ForEach-Object {
+        [pscustomobject]@{ Computer = $_.Computer; Reason = 'WinRM not reachable' }
+    }
+    $remoteErrors | ForEach-Object {
+        [pscustomobject]@{ Computer = $_.TargetObject; Reason = $_.Exception.Message }
+    }
+)
+
+New-Item -ItemType Directory (Join-Path $PSScriptRoot 'reports') -Force | Out-Null
+$inventory | Export-Csv (Join-Path $PSScriptRoot 'reports/inventory.csv')
+$failed    | Export-Csv (Join-Path $PSScriptRoot 'reports/inventory-failed.csv')
+
+$inventory | Format-List | Out-Host
+$failed    | Format-Table | Out-Host</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Computer : localhost
+Model    : 20XW00A1IG
+Serial   : PF3ABC12
+RAMGB    : 16
+OS       : Microsoft Windows 11 Pro
+Build    : 26100
+LastBoot : 01-12-2026 09:12:40
+CFreePct : 13
+Apps     : 74
+Running  : 112
+
+Computer Reason
+-------- ------
+web01    WinRM not reachable
+web02    WinRM not reachable
+db01     WinRM not reachable
+app01    WinRM not reachable</pre></div>
+<p><code>Select-Object @{…}, * -ExcludeProperty …</code> moves the computer name to the front and drops the remoting noise columns.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 5</span>
+<h3 id="t5">Sessions: copy a script over and run it</h3>
+<p>Reuse your Lab 5 health check on the remote side. No file share is needed.</p>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">$s = New-PSSession -ComputerName localhost
+Invoke-Command -Session $s { New-Item -ItemType Directory C:\Temp\hc\datasets -Force | Out-Null }
+Copy-Item .\health-check.ps1        -Destination C:\Temp\hc\          -ToSession $s
+Copy-Item .\datasets\monitor.json   -Destination C:\Temp\hc\datasets\ -ToSession $s
+Invoke-Command -Session $s { &amp; C:\Temp\hc\health-check.ps1; "exit code: $LASTEXITCODE" }
+Copy-Item C:\Temp\hc\reports -Destination .\remote-reports -FromSession $s -Recurse -Force
+Remove-PSSession $s</code></pre></div>
+<div class="output"><div class="out-head">output · end</div><pre>2 alert(s). Report: C:\Temp\hc\reports\health-LAB-PC07-20261205-1345.html
+exit code: 1</pre></div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 6</span>
+<h3 id="t6">Run it as a job</h3>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">$job = Invoke-Command -ComputerName localhost -ScriptBlock $inventoryBlock -AsJob
+"Started job $($job.Id); console is free..."
+$job | Wait-Job | Receive-Job | Select-Object PSComputerName, OS, CFreePct
+Remove-Job $job</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Started job 3; console is free...
+
+PSComputerName OS                       CFreePct
+-------------- --                       --------
+localhost      Microsoft Windows 11 Pro       13</pre></div>
+</div>
+
+<h2 id="challenge">Challenge (second VM)</h2>
+<ol class="steps">
+  <li>On a second Windows VM run <code>Enable-PSRemoting -Force</code>. On your PC add it to TrustedHosts (topic 16) and run the inventory with <code>-Credential (Get-Credential)</code>.</li>
+  <li>Add a column with the Chrome version (from the Uninstall key) and flag versions below 130.</li>
+  <li>Turn the inventory into an HTML report with one row per computer and a red cell for <code>CFreePct</code> below 15.</li>
+</ol>
+
+<h2 id="cleanup">Clean up</h2>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">Remove-Item C:\Temp\hc -Recurse -Force
+Get-PSSession | Remove-PSSession
+# Optional, if this PC should not accept remoting:
+# Disable-PSRemoting -Force</code></pre></div>
+
+<h2 id="viva">Viva questions</h2>
+<details><summary>Where does the inventory script block actually run?</summary><p>On each remote computer. Only the resulting objects are sent back (serialised) to your session, tagged with <code>PSComputerName</code>.</p></details>
+<details><summary>Why test WinRM before calling <code>Invoke-Command</code>?</summary><p>It gives a clear reason for each failure ("WinRM not reachable") and avoids long connection time-outs for machines that are obviously offline.</p></details>
+<details><summary>What does <code>-ErrorVariable remoteErrors</code> collect?</summary><p>Every error raised during the call (for example access denied, or a machine dropping off mid-run), so you can report them while the other computers still return data.</p></details>
+<details><summary>Why are returned objects "deserialized"?</summary><p>They cross the network as XML. You get their properties back, but not their methods, so you can read <code>$_.Status</code> but cannot call <code>$_.Stop()</code> locally.</p></details>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

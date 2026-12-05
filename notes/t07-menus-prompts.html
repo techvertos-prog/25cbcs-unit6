@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>07 · Menus &amp; prompts</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t07">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 07</div>
+<h1>Menus &amp; prompts</h1>
+<p class="lead">Not every script runs unattended. Help-desk tools need menus, questions, yes/no confirmations and progress bars, and they must cope with bad answers.</p>
+<div class="meta-row"><span class="pill">Topic 07</span><span class="pill grey">~35 min</span><span class="pill grey">Any OS</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="t02-advanced-functions.html">02 Advanced functions</a><a href="../prereqs/p1-unit5-recap.html">P1 (switch, loops)</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>Never trust what a user types. <strong>Ask → check → ask again</strong> until the answer is valid, and <strong>confirm</strong> before anything that cannot be undone.</p></div>
+
+<h2 id="tools">The toolbox</h2>
+<div class="table-wrap"><table>
+<tr><th>Need</th><th>Use</th></tr>
+<tr><td>Ask for text</td><td><code>Read-Host 'Prompt'</code></td></tr>
+<tr><td>Ask for a password</td><td><code>Read-Host 'Password' -AsSecureString</code></td></tr>
+<tr><td>Yes / No with hot-keys</td><td><code>$Host.UI.PromptForChoice()</code></td></tr>
+<tr><td>Menu</td><td><code>do { … switch … } until (…)</code></td></tr>
+<tr><td>Pick from a list (Windows)</td><td><code>Out-GridView -PassThru</code></td></tr>
+<tr><td>Show progress</td><td><code>Write-Progress</code></td></tr>
+<tr><td>Coloured messages</td><td><code>Write-Host -ForegroundColor</code></td></tr>
+</table></div>
+
+<h2 id="validate">Ask until the answer is valid</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">do {
+    $emp = Read-Host 'Employee ID (E + 4 digits)'
+    $ok  = $emp -match '^E\d{4}$'
+    if (-not $ok) { Write-Host 'Wrong format, e.g. E1024' -ForegroundColor Yellow }
+} until ($ok)
+"Thanks, $emp"</code></pre></div>
+<div class="output"><div class="out-head">output · you type 1024, then E1024</div><pre>Employee ID (E + 4 digits): 1024
+Wrong format, e.g. E1024
+Employee ID (E + 4 digits): E1024
+Thanks, E1024</pre></div>
+
+<h3 id="number">Ask for a number safely</h3>
+<p><code>-as [int]</code> returns <code>$null</code> instead of crashing when the text is not a number.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">do {
+    $days = (Read-Host 'Delete logs older than how many days? (7-365)') -as [int]
+} until ($days -ge 7 -and $days -le 365)
+"Using $days days"</code></pre></div>
+<div class="output"><div class="out-head">output · you type abc, then 3, then 30</div><pre>Delete logs older than how many days? (7-365): abc
+Delete logs older than how many days? (7-365): 3
+Delete logs older than how many days? (7-365): 30
+Using 30 days</pre></div>
+
+<h2 id="choice">Yes / No confirmation</h2>
+<p><code>PromptForChoice</code> shows proper choices. The <code>&amp;</code> marks the hot-key letter. It returns the <strong>index</strong> of the choice (0, 1, …).</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$choices = '&amp;Yes', '&amp;No'
+$answer  = $Host.UI.PromptForChoice('Restart service', 'Restart Spooler now?', $choices, 1)
+if ($answer -eq 0) { 'Restarting...' } else { 'Cancelled.' }</code></pre></div>
+<div class="output"><div class="out-head">output · you press Enter (default No)</div><pre>Restart service
+Restart Spooler now?
+[Y] Yes  [N] No  [?] Help (default is "N"):
+Cancelled.</pre></div>
+<div class="callout tip"><span class="ct">Safe default</span>The last argument is the default index. For dangerous actions, make the default <strong>No</strong> (1).</div>
+
+<h2 id="menu">A clean, data-driven menu</h2>
+<p>In Unit 5 the menu text and the <code>switch</code> were written separately. Here a hashtable drives both, so adding an option means adding one line.</p>
+<div class="code"><div class="code-head">powershell · menu.ps1</div><pre><code class="language-powershell">$menu = [ordered]@{
+    '1' = @{ Text = 'Show date & time';   Action = { Get-Date } }
+    '2' = @{ Text = 'Top 3 processes';    Action = { Get-Process | Sort-Object CPU -Descending | Select-Object -First 3 Name, CPU } }
+    '3' = @{ Text = 'Free disk space';    Action = { Get-PSDrive -PSProvider FileSystem | Select-Object Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}} } }
+    'Q' = @{ Text = 'Quit';               Action = { } }
+}
+
+do {
+    Write-Host "`n===== Help-desk tool =====" -ForegroundColor Cyan
+    foreach ($key in $menu.Keys) { Write-Host " [$key] $($menu[$key].Text)" }
+    $pick = (Read-Host 'Choose').ToUpper()
+
+    if ($menu.Contains($pick)) { &amp; $menu[$pick].Action | Out-Host }
+    else                       { Write-Host "'$pick' is not an option" -ForegroundColor Yellow }
+} until ($pick -eq 'Q')</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>===== Help-desk tool =====
+ [1] Show date &amp; time
+ [2] Top 3 processes
+ [3] Free disk space
+ [Q] Quit
+Choose: 3
+
+Name FreeGB
+---- ------
+C     112.4
+
+===== Help-desk tool =====
+ ...
+Choose: q</pre></div>
+<p><code>&amp; $scriptBlock</code> runs a script block stored in a variable. <code>| Out-Host</code> makes the table print immediately, before the menu returns.</p>
+
+<h2 id="grid">Pick from a list (Windows)</h2>
+<div class="code"><div class="code-head">powershell · Windows</div><pre><code class="language-powershell">$svc = Get-Service | Out-GridView -Title 'Pick services to restart' -PassThru
+$svc | Restart-Service -WhatIf</code></pre></div>
+<p>A sortable, searchable window opens. The rows you select and confirm with <strong>OK</strong> come back as objects. (PowerShell 7 on Linux/macOS: <code>Install-Module Microsoft.PowerShell.ConsoleGuiTools</code>, then <code>Out-ConsoleGridView</code>.)</p>
+
+<h2 id="progress">Progress bar</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$users = Import-Csv datasets/new_users.csv
+$i = 0
+foreach ($u in $users) {
+    $i++
+    Write-Progress -Activity 'Creating accounts' -Status $u.FirstName -PercentComplete ($i / $users.Count * 100)
+    Start-Sleep -Milliseconds 300          # pretend work
+}
+Write-Progress -Activity 'Creating accounts' -Completed</code></pre></div>
+<div class="output"><div class="out-head">output · shown at the top of the window</div><pre>Creating accounts
+   Sneha [██████████████████████                         ]</pre></div>
+
+<h2 id="params">Prompt only when needed: Mandatory parameters</h2>
+<p>A script with <code>[Parameter(Mandatory)]</code> asks interactively <em>only</em> if the value was not passed, so the same script works for a person and for a scheduled task.</p>
+<div class="code"><div class="code-head">powershell · reset.ps1</div><pre><code class="language-powershell">param(
+    [Parameter(Mandatory, HelpMessage = 'Username like first.last')]
+    [ValidatePattern('^[a-z]+\.[a-z]+$')]
+    [string]$Username
+)
+"Resetting $Username"</code></pre></div>
+<div class="output"><div class="out-head">output · run as .\reset.ps1</div><pre>cmdlet reset.ps1 at command pipeline position 1
+Supply values for the following parameters:
+(Type !? for Help.)
+Username: priya.nair
+Resetting priya.nair</pre></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Level-1 help-desk staff</h3>
+<p>Help-desk staff should unlock accounts and restart the print spooler, but should not need to learn PowerShell. A numbered menu that validates every answer and asks "Are you sure?" before any change lets them do the job safely. You build it in <a href="../labs/lab03-helpdesk-menu.html">Lab 3</a>.</p>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Ask for a city until the user types one of Pune, Delhi or Mumbai.</li>
+  <li>Ask "Delete temp files?" with <code>PromptForChoice</code>, default No.</li>
+  <li>Add option <code>'4' = Show my username</code> to the menu above.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">do { $city = Read-Host 'City' } until ($city -in 'Pune', 'Delhi', 'Mumbai')
+
+$a = $Host.UI.PromptForChoice('Clean-up', 'Delete temp files?', ('&amp;Yes', '&amp;No'), 1)
+
+'4' = @{ Text = 'Show my username'; Action = { [Environment]::UserName } }   # put before 'Q'</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li>Loop with <code>do { } until ()</code> until the input is valid.</li>
+  <li><code>-as [int]</code> converts safely; <code>-match</code> checks format.</li>
+  <li><code>PromptForChoice</code> for yes/no, with the safe answer as default.</li>
+  <li>Data-driven menus: one hashtable, run actions with <code>&amp;</code>.</li>
+  <li><code>Write-Progress</code> for long loops; <code>Out-GridView -PassThru</code> to pick items.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>Why should an interactive script validate input in a loop?</strong> Users mistype. Without checking, a wrong value can reach a command that changes the system. A loop keeps asking until the input matches the expected format or range.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

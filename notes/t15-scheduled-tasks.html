@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>15 · Scheduled tasks</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t15">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 15</div>
+<h1>Scheduled tasks</h1>
+<p class="lead">A job runs now, while your window is open. A scheduled task runs <strong>later</strong> (every night, at start-up, every 15 minutes), even when nobody is logged on. This is what makes a script real automation.</p>
+<div class="meta-row"><span class="pill">Topic 15</span><span class="pill grey">~40 min</span><span class="pill grey">Windows</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="t14-jobs.html">14 Background jobs</a><a href="t13-logs.html">13 Logs</a><a href="../prereqs/p3-building-objects.html">P3 Splatting</a><a href="../prereqs/p2-lab-setup.html">P2 Admin window</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>A task = <strong>WHAT</strong> to run (action) + <strong>WHEN</strong> (trigger) + <strong>AS WHOM</strong> (principal) + <strong>HOW</strong> (settings). Build each piece with a <code>New-ScheduledTask*</code> cmdlet, then <code>Register-ScheduledTask</code>.</p></div>
+
+<h2 id="parts">The four parts</h2>
+<div class="table-wrap"><table>
+<tr><th>Part</th><th>Cmdlet</th><th>Example</th></tr>
+<tr><td>Action (what)</td><td><code>New-ScheduledTaskAction</code></td><td>Run <code>pwsh.exe -File C:\Scripts\health.ps1</code></td></tr>
+<tr><td>Trigger (when)</td><td><code>New-ScheduledTaskTrigger</code></td><td>Daily at 07:00, at start-up, at log-on, once + repeat</td></tr>
+<tr><td>Principal (as whom)</td><td><code>New-ScheduledTaskPrincipal</code></td><td>SYSTEM, or a service account, highest privileges</td></tr>
+<tr><td>Settings (how)</td><td><code>New-ScheduledTaskSettingsSet</code></td><td>Stop after 1 hour, run if missed, only on AC power</td></tr>
+</table></div>
+<ul class="flow">
+  <li><span>Action</span></li>
+  <li><span>Trigger</span></li>
+  <li><span>Principal</span></li>
+  <li><span>Settings</span></li>
+  <li class="here"><span>Register-ScheduledTask</span></li>
+</ul>
+
+<h2 id="prepare">Step 0: a script worth scheduling</h2>
+<p>Scheduled scripts run with <strong>no console</strong> and often in a different folder, so they must use full paths and write a log.</p>
+<div class="code"><div class="code-head">powershell · C:\Scripts\disk-log.ps1</div><pre><code class="language-powershell">$log  = 'C:\Scripts\logs\disk.log'
+New-Item -ItemType Directory -Path (Split-Path $log) -Force | Out-Null
+$c    = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID = 'C:'"
+$free = [math]::Round($c.FreeSpace / $c.Size * 100)
+Add-Content $log ("{0:yyyy-MM-dd HH:mm}  C: {1}% free" -f (Get-Date), $free)</code></pre></div>
+<div class="callout warn"><span class="ct">No relative paths!</span>A task usually starts in <code>C:\Windows\System32</code>. <code>datasets/x.csv</code> will not be found. Use full paths or <code>$PSScriptRoot</code>.</div>
+
+<h2 id="create">Step 1: create the task (admin)</h2>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">$action = New-ScheduledTaskAction -Execute 'pwsh.exe' `
+    -Argument '-NoProfile -ExecutionPolicy Bypass -File "C:\Scripts\disk-log.ps1"'
+
+$trigger = New-ScheduledTaskTrigger -Daily -At '07:00'
+
+$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable `
+    -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
+
+$task = @{
+    TaskName    = 'Lab-DiskLog'
+    TaskPath    = '\CBCSLab\'
+    Description = 'Logs free space on C: every morning'
+    Action      = $action
+    Trigger     = $trigger
+    Principal   = $principal
+    Settings    = $settings
+}
+Register-ScheduledTask @task</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>TaskPath     TaskName     State
+--------     --------     -----
+\CBCSLab\    Lab-DiskLog  Ready</pre></div>
+<div class="table-wrap"><table>
+<tr><th>Argument</th><th>Why</th></tr>
+<tr><td><code>-NoProfile</code></td><td>Don't load a profile: faster, and no surprises.</td></tr>
+<tr><td><code>-ExecutionPolicy Bypass</code></td><td>Run this one script even if the policy is strict.</td></tr>
+<tr><td><code>-File "…"</code></td><td>Full path, in quotes (spaces!).</td></tr>
+<tr><td><code>-StartWhenAvailable</code></td><td>If the PC was off at 07:00, run as soon as it is on.</td></tr>
+</table></div>
+
+<h2 id="triggers">Trigger cookbook</h2>
+<div class="table-wrap"><table>
+<tr><th>When</th><th>Trigger</th></tr>
+<tr><td>Every day 07:00</td><td><code>New-ScheduledTaskTrigger -Daily -At 7am</code></td></tr>
+<tr><td>Mon and Fri 18:00</td><td><code>New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday, Friday -At 6pm</code></td></tr>
+<tr><td>At start-up</td><td><code>New-ScheduledTaskTrigger -AtStartup</code></td></tr>
+<tr><td>When anyone logs on</td><td><code>New-ScheduledTaskTrigger -AtLogOn</code></td></tr>
+<tr><td>Every 15 min, forever</td><td><code>New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15)</code></td></tr>
+</table></div>
+<p>Pass several triggers as an array: <code>-Trigger $t1, $t2</code>.</p>
+
+<h2 id="manage">Step 2: manage it</h2>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">Start-ScheduledTask -TaskPath '\CBCSLab\' -TaskName 'Lab-DiskLog'      # run now (test!)
+Get-ScheduledTask -TaskPath '\CBCSLab\'
+Get-ScheduledTaskInfo -TaskPath '\CBCSLab\' -TaskName 'Lab-DiskLog' |
+    Select-Object LastRunTime, LastTaskResult, NextRunTime
+Get-Content C:\Scripts\logs\disk.log</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>TaskPath     TaskName     State
+--------     --------     -----
+\CBCSLab\    Lab-DiskLog  Ready
+
+LastRunTime         LastTaskResult NextRunTime
+-----------         -------------- -----------
+05-12-2026 10:42:07              0 06-12-2026 07:00:00
+
+2026-12-05 10:42  C: 13% free</pre></div>
+<div class="table-wrap"><table>
+<tr><th>LastTaskResult</th><th>Means</th></tr>
+<tr><td><code>0</code></td><td>Success</td></tr>
+<tr><td><code>1</code></td><td>The script failed (or <code>exit 1</code>)</td></tr>
+<tr><td><code>267009</code></td><td>Still running</td></tr>
+<tr><td><code>267011</code></td><td>Has never run</td></tr>
+<tr><td><code>2147942402</code></td><td>File not found: check the path in the action</td></tr>
+</table></div>
+
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">Disable-ScheduledTask   -TaskPath '\CBCSLab\' -TaskName 'Lab-DiskLog'   # pause
+Enable-ScheduledTask    -TaskPath '\CBCSLab\' -TaskName 'Lab-DiskLog'   # resume
+Unregister-ScheduledTask -TaskPath '\CBCSLab\' -TaskName 'Lab-DiskLog' -Confirm:$false   # delete</code></pre></div>
+
+<h2 id="export">Copy a task to other machines</h2>
+<p>A task is stored as XML (topic 06!). Export it on one PC and register it on another.</p>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">Export-ScheduledTask -TaskPath '\CBCSLab\' -TaskName 'Lab-DiskLog' | Set-Content C:\Scripts\disklog-task.xml
+Register-ScheduledTask -TaskName 'Lab-DiskLog' -Xml (Get-Content C:\Scripts\disklog-task.xml -Raw)</code></pre></div>
+
+<h2 id="who">Which account should it run as?</h2>
+<div class="table-wrap"><table>
+<tr><th>Account</th><th>Good for</th><th>Note</th></tr>
+<tr><td><code>SYSTEM</code></td><td>Local machine jobs: disk, services, clean-up</td><td>Full local power, no network identity</td></tr>
+<tr><td>Your user</td><td>Tasks that need your files or drives</td><td>Runs only when you are logged on, unless you store the password</td></tr>
+<tr><td>Service account / gMSA</td><td>Jobs that touch other servers or AD</td><td>Best practice in companies</td></tr>
+</table></div>
+
+<h2 id="linux">Linux: cron</h2>
+<div class="code"><div class="code-head">text · crontab -e</div><pre><code># min hour day month weekday  command
+0 7 * * *  /usr/bin/pwsh -NoProfile -File /opt/scripts/disk-log.ps1</code></pre></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Hands-free maintenance</h3>
+<p>Every Sunday at 02:00 a task runs <code>cleanup-logs.ps1</code> (topic 03) as SYSTEM. Every 30 minutes another runs the health check (topic 12). Monday morning, you just read the reports. When something fails, <code>LastTaskResult</code> and the script's own log tell you why. <a href="../labs/lab07-jobs-schedule.html">Lab 7</a> schedules your Lab 5 health check.</p>
+</div>
+
+<h2 id="try">Try it (admin)</h2>
+<ol class="steps">
+  <li>Register a task <code>Lab-Hello</code> under <code>\CBCSLab\</code> that runs every 5 minutes and appends the time to <code>C:\Scripts\hello.log</code>.</li>
+  <li>Run it now with <code>Start-ScheduledTask</code> and check the log.</li>
+  <li>Check <code>LastTaskResult</code>, then unregister it.</li>
+</ol>
+<details><summary>Answer</summary>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">$a = New-ScheduledTaskAction -Execute 'pwsh.exe' -Argument '-NoProfile -Command "Add-Content C:\Scripts\hello.log (Get-Date)"'
+$t = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
+Register-ScheduledTask -TaskName 'Lab-Hello' -TaskPath '\CBCSLab\' -Action $a -Trigger $t -User 'SYSTEM'
+Start-ScheduledTask -TaskPath '\CBCSLab\' -TaskName 'Lab-Hello'
+Get-Content C:\Scripts\hello.log
+(Get-ScheduledTaskInfo -TaskPath '\CBCSLab\' -TaskName 'Lab-Hello').LastTaskResult   # 0
+Unregister-ScheduledTask -TaskPath '\CBCSLab\' -TaskName 'Lab-Hello' -Confirm:$false</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li>Action + Trigger + Principal + Settings → <code>Register-ScheduledTask</code>.</li>
+  <li>Action: <code>pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "full\path.ps1"</code>.</li>
+  <li>Test with <code>Start-ScheduledTask</code>; check <code>Get-ScheduledTaskInfo</code> (0 = OK).</li>
+  <li>Full paths and a log file in every scheduled script.</li>
+  <li>Group your tasks in a folder (<code>-TaskPath '\CBCSLab\'</code>).</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>How is a scheduled task different from a background job?</strong> A background job lives inside your PowerShell session and ends when you close it. A scheduled task is stored by Windows Task Scheduler, runs at set times or events, survives reboots, and can run as another account with nobody logged on.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

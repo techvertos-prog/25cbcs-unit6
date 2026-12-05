@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>03 · File handling</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t03">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 03</div>
+<h1>File handling</h1>
+<p class="lead">Automation scripts constantly find, read, write, copy and clean up files. This page is your file toolbox before the CSV, JSON and XML pages.</p>
+<div class="meta-row"><span class="pill">Topic 03</span><span class="pill grey">~35 min</span><span class="pill grey">Any OS</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="../prereqs/p3-building-objects.html">P3 Building objects</a><a href="t02-advanced-functions.html">02 Advanced functions</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>Never build paths by gluing strings with <code>\</code>. Use <strong><code>Join-Path</code></strong>, check with <strong><code>Test-Path</code></strong>, and add <strong><code>-ErrorAction Stop</code></strong> inside <code>try</code>.</p></div>
+
+<h2 id="map">The file toolbox</h2>
+<div class="table-wrap"><table>
+<tr><th>Job</th><th>Cmdlet</th></tr>
+<tr><td>Does it exist?</td><td><code>Test-Path</code></td></tr>
+<tr><td>Find files</td><td><code>Get-ChildItem -Filter -Recurse -File</code></td></tr>
+<tr><td>File details</td><td><code>Get-Item</code></td></tr>
+<tr><td>Read text</td><td><code>Get-Content</code> (<code>-Raw</code>, <code>-Tail</code>, <code>-TotalCount</code>)</td></tr>
+<tr><td>Write / append</td><td><code>Set-Content</code>, <code>Add-Content</code>, <code>Out-File</code></td></tr>
+<tr><td>Search inside files</td><td><code>Select-String</code></td></tr>
+<tr><td>Copy / move / rename / delete</td><td><code>Copy-Item</code>, <code>Move-Item</code>, <code>Rename-Item</code>, <code>Remove-Item</code></td></tr>
+<tr><td>Zip</td><td><code>Compress-Archive</code>, <code>Expand-Archive</code></td></tr>
+<tr><td>Build paths</td><td><code>Join-Path</code>, <code>Split-Path</code></td></tr>
+</table></div>
+
+<h2 id="paths">Paths the safe way</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Join-Path 'C:\Reports' 'disk.csv'
+Split-Path 'C:\data\logs\app.log' -Leaf
+Split-Path 'C:\data\logs\app.log' -Parent
+Test-Path 'datasets/app.log'
+Test-Path 'datasets' -PathType Container</code></pre></div>
+<div class="output"><div class="out-head">output · Windows</div><pre>C:\Reports\disk.csv
+app.log
+C:\data\logs
+True
+True</pre></div>
+<div class="callout tip"><span class="ct">In scripts</span><code>$PSScriptRoot</code> is the folder of the running script. <code>Join-Path $PSScriptRoot 'config.json'</code> finds the config no matter where the script is run from.</div>
+
+<h2 id="find">Find files</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-ChildItem datasets -Recurse -File -Include *.json |
+    Select-Object Name, Length, LastWriteTime</code></pre></div>
+<div class="output"><div class="out-head">output · sample, dates will differ</div><pre>Name          Length LastWriteTime
+----          ------ -------------
+settings.json     89 05-12-2026 10:03:20
+deploy.json      167 05-12-2026 10:03:20
+monitor.json     263 05-12-2026 10:03:20</pre></div>
+<p>Each file is an object. Its useful properties:</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-Item datasets/app.log | Format-List Name, BaseName, Extension, Length, LastWriteTime</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Name          : app.log
+BaseName      : app
+Extension     : .log
+Length        : 1118
+LastWriteTime : 05-12-2026 10:03:20</pre></div>
+
+<h3 id="old">Find old files</h3>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$cutoff = (Get-Date).AddDays(-30)
+Get-ChildItem C:\Logs -File -Recurse | Where-Object LastWriteTime -lt $cutoff</code></pre></div>
+
+<h2 id="read">Read text</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-Content datasets/app.log -TotalCount 2     # first 2 lines
+Get-Content datasets/app.log -Tail 2           # last 2 lines
+(Get-Content datasets/app.log).Count           # number of lines</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>2026-12-01 08:00:01 [INFO]  [web01] Service started
+2026-12-01 08:02:14 [INFO]  [web01] User login: aarav.sharma
+2026-12-01 10:45:58 [WARN]  [db01] Query took 3.4 s
+2026-12-01 11:00:00 [INFO]  [web01] Service stopped
+19</pre></div>
+<div class="table-wrap"><table>
+<tr><th>Form</th><th>Returns</th></tr>
+<tr><td><code>Get-Content f</code></td><td>An <strong>array</strong> of lines</td></tr>
+<tr><td><code>Get-Content f -Raw</code></td><td><strong>One</strong> string (needed for JSON)</td></tr>
+<tr><td><code>Get-Content f -Wait -Tail 0</code></td><td>Watch the file live, like <code>tail -f</code> (<kbd>Ctrl</kbd>+<kbd>C</kbd> to stop)</td></tr>
+</table></div>
+
+<h2 id="search">Search inside files</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Select-String -Path datasets/app.log -Pattern 'ERROR' | Select-Object -First 2
+(Select-String -Path datasets/app.log -Pattern 'ERROR').Count</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>datasets/app.log:5:2026-12-01 08:15:22 [ERROR] [web01] Login failed: kabir.singh
+datasets/app.log:6:2026-12-01 08:15:30 [ERROR] [web01] Login failed: kabir.singh
+6</pre></div>
+<p>Each match tells you the file, the line number and the line. Use <code>-Path *.log</code> to search many files.</p>
+
+<h2 id="write">Write text</h2>
+<div class="table-wrap"><table>
+<tr><th>Cmdlet</th><th>Does</th></tr>
+<tr><td><code>Set-Content f 'text'</code></td><td>Replace the whole file.</td></tr>
+<tr><td><code>Add-Content f 'line'</code></td><td>Append a line. Creates the file if missing. Ideal for logs.</td></tr>
+<tr><td><code>... | Out-File f</code></td><td>Save what you would see on screen (tables too).</td></tr>
+</table></div>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">New-Item -ItemType Directory -Path out -Force | Out-Null
+Set-Content -Path out/note.txt -Value 'First line'
+Add-Content -Path out/note.txt -Value 'Second line'
+Get-Process | Select-Object -First 3 Name, Id | Out-File out/procs.txt
+Get-Content out/note.txt</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>First line
+Second line</pre></div>
+<div class="callout note"><span class="ct">Encoding</span>PowerShell 7 writes UTF-8 by default. Windows PowerShell 5.1 may write UTF-16 with <code>Out-File</code>. For files other tools read, add <code>-Encoding utf8</code>.</div>
+
+<h2 id="copy">Copy, move, rename, delete</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Copy-Item datasets/app.log out/app-copy.log
+Rename-Item out/app-copy.log app-old.log
+Move-Item out/app-old.log out/archive.log -Force
+Copy-Item datasets/release out/release-copy -Recurse     # whole folder
+Remove-Item out/archive.log -WhatIf                      # preview first</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>What if: Performing the operation "Remove File" on target "C:\unit6\out\archive.log".</pre></div>
+
+<h2 id="zip">Zip and unzip</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$stamp = Get-Date -Format 'yyyyMMdd'
+Compress-Archive -Path datasets/*.csv -DestinationPath "out/csv-$stamp.zip" -Force
+Expand-Archive -Path "out/csv-$stamp.zip" -DestinationPath out/unzipped -Force
+Get-ChildItem out/unzipped -Name</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>new_users.csv
+servers.csv</pre></div>
+
+<h2 id="safe">The safe pattern</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$src = Join-Path $PSScriptRoot 'datasets/app.log'
+try {
+    $lines = Get-Content -Path $src -ErrorAction Stop
+    "Read $($lines.Count) lines"
+}
+catch {
+    Write-Warning "Could not read ${src}: $($_.Exception.Message)"
+}</code></pre></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Log clean-up on a web server</h3>
+<p>The <code>D:\Logs</code> drive fills up every month. Zip last month's logs, then delete log files older than 30 days.</p>
+<div class="code"><div class="code-head">powershell · cleanup-logs.ps1</div><pre><code class="language-powershell">$logDir = 'D:\Logs'
+$cutoff = (Get-Date).AddDays(-30)
+$old    = Get-ChildItem $logDir -Filter *.log -File | Where-Object LastWriteTime -lt $cutoff
+
+if ($old) {
+    $zip = Join-Path $logDir ("archive-{0:yyyyMM}.zip" -f (Get-Date))
+    Compress-Archive -Path $old.FullName -DestinationPath $zip -Update
+    $old | Remove-Item -WhatIf          # remove -WhatIf when happy
+    "Archived and removed $($old.Count) files"
+}</code></pre></div>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Count all files under <code>datasets</code>, including the <code>release</code> folder.</li>
+  <li>Show the last 3 lines of <code>app.log</code>.</li>
+  <li>Count the <code>WARN</code> lines in <code>app.log</code>.</li>
+  <li>Group the files in <code>datasets</code> by extension.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">(Get-ChildItem datasets -Recurse -File).Count                    # 10
+Get-Content datasets/app.log -Tail 3
+(Select-String -Path datasets/app.log -Pattern 'WARN').Count      # 4
+Get-ChildItem datasets -File | Group-Object Extension | Select-Object Name, Count</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li><code>Join-Path</code> to build paths, <code>Test-Path</code> to check, <code>$PSScriptRoot</code> for "next to my script".</li>
+  <li><code>Get-Content</code> = lines; <code>-Raw</code> = one string; <code>-Tail</code> = last lines.</li>
+  <li><code>Set-Content</code> replaces, <code>Add-Content</code> appends.</li>
+  <li><code>Select-String</code> searches inside files.</li>
+  <li><code>-WhatIf</code> before <code>Remove-Item</code>.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>What is the difference between <code>Get-Content</code> and <code>Get-Content -Raw</code>?</strong> Without <code>-Raw</code> you get an array with one string per line. With <code>-Raw</code> you get the whole file as one string, which is what <code>ConvertFrom-Json</code> and multi-line regex need.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

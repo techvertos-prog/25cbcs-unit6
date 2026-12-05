@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CBCS Unit 6 Advanced PowerShell &amp; Automation Wiki</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-root="" data-page="home">
+<main class="content">
+<article>
+
+<div class="breadcrumb">Home</div>
+<h1>CBCS Unit 6: Advanced PowerShell &amp; Automation</h1>
+<p class="lead">From writing scripts to running real IT automation: modules, data files, system tasks, Active Directory, remoting, scheduling and deployment. One short topic at a time, each with a scenario, then hands-on labs.</p>
+<div class="meta-row">
+  <span class="pill">6 prerequisites</span><span class="pill">20 topics</span><span class="pill">10 labs</span><span class="pill grey">PowerShell 7 · Windows for system topics</span><span class="pill grey">Works offline</span>
+</div>
+
+<h2 id="path">Your study path</h2>
+<ul class="flow">
+  <li><a href="#prereqs">1 · Before you start</a></li>
+  <li><a href="#topics">2 · Topics</a></li>
+  <li><a href="#labs">3 · Labs</a></li>
+  <li><a href="reference/cheatsheet.html">4 · Revise</a></li>
+</ul>
+<ol class="steps">
+  <li><strong>Do the six prerequisite pages first.</strong> They cover what the scripts assume: a Unit 5 recap, a safe lab, building objects, data formats, how Windows works, networks and domains.</li>
+  <li><strong>Read the topics in order.</strong> Each ends with a real-world scenario showing <em>why</em> an admin needs it.</li>
+  <li><strong>Do each lab after its topics.</strong> Labs build on each other, and Lab 10 uses almost everything.</li>
+  <li><strong>Revise</strong> with the cheat sheet and the viva questions on every page.</li>
+</ol>
+
+<div class="keyidea"><span class="ct">The big idea of Unit 6</span><p>Unit 5 taught the PowerShell <strong>language</strong>. Unit 6 uses it to <strong>automate</strong>: do a job the same way every time, on one machine or a hundred, safely (<code>-WhatIf</code>), unattended (scheduled), with a record (logs) and an honest result (exit code).</p></div>
+
+<div class="code"><div class="code-head">powershell · a taste of Unit 6</div><pre><code class="language-powershell">Import-Csv datasets/new_users.csv |
+    Group-Object Department |
+    Select-Object Name, Count</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Name    Count
+----    -----
+Finance     2
+HR          2
+IT          2
+Sales       2</pre></div>
+
+<h2 id="prereqs">1 · Before you start <small style="font-weight:400;color:var(--muted)">(prerequisites)</small></h2>
+<div class="cards">
+  <a class="card" href="prereqs/p1-unit5-recap.html"><span class="card-num">P1</span><h3>Unit 5 in 10 minutes</h3><p>The ten ideas every Unit 6 script uses.</p></a>
+  <a class="card" href="prereqs/p2-lab-setup.html"><span class="card-num">P2</span><h3>Lab setup, admin &amp; safety</h3><p>VM, Run as admin, <code>-WhatIf</code>, which topics need Windows.</p></a>
+  <a class="card" href="prereqs/p3-building-objects.html"><span class="card-num">P3</span><h3>Building objects &amp; splatting</h3><p><code>[pscustomobject]</code>, calculated properties, <code>-f</code>, here-strings.</p></a>
+  <a class="card" href="prereqs/p4-data-formats.html"><span class="card-num">P4</span><h3>CSV, JSON &amp; XML at a glance</h3><p>Read each format by eye before the cmdlets.</p></a>
+  <a class="card" href="prereqs/p5-how-windows-runs.html"><span class="card-num">P5</span><h3>How Windows runs things</h3><p>Process, service, task, registry, event log, CIM.</p></a>
+  <a class="card" href="prereqs/p6-networks-domains.html"><span class="card-num">P6</span><h3>Networks, domains &amp; credentials</h3><p>IP, ports, WinRM, AD, OU, DN, SecureString.</p></a>
+</div>
+
+<h2 id="topics">2 · Topics</h2>
+<h3 id="g-tools">Build better tools</h3>
+<div class="cards">
+  <a class="card" href="notes/t01-modules.html"><span class="card-num">01</span><h3>Modules</h3><p>Package, share and auto-load your functions.</p></a>
+  <a class="card" href="notes/t02-advanced-functions.html"><span class="card-num">02</span><h3>Advanced functions &amp; validation</h3><p><code>[CmdletBinding()]</code>, <code>[Validate*]</code>, <code>-WhatIf</code>.</p></a>
+</div>
+<h3 id="g-data">Files &amp; data</h3>
+<div class="cards">
+  <a class="card" href="notes/t03-file-handling.html"><span class="card-num">03</span><h3>File handling</h3><p>Find, read, write, search, zip, clean up.</p></a>
+  <a class="card" href="notes/t04-csv.html"><span class="card-num">04</span><h3>CSV files</h3><p>HR lists in, reports out.</p></a>
+  <a class="card" href="notes/t05-json.html"><span class="card-num">05</span><h3>JSON files</h3><p>Config files and web APIs.</p></a>
+  <a class="card" href="notes/t06-xml.html"><span class="card-num">06</span><h3>XML files</h3><p><code>[xml]</code>, XPath, edit, CLIXML.</p></a>
+</div>
+<h3 id="g-people">Talking to people</h3>
+<div class="cards">
+  <a class="card" href="notes/t07-menus-prompts.html"><span class="card-num">07</span><h3>Menus &amp; prompts</h3><p>Validated input, yes/no, data-driven menus.</p></a>
+  <a class="card" href="notes/t08-gui.html"><span class="card-num">08</span><h3>GUI scripting</h3><p>Windows Forms: boxes, buttons, events.</p></a>
+</div>
+<h3 id="g-system">System tasks</h3>
+<div class="cards">
+  <a class="card" href="notes/t09-processes.html"><span class="card-num">09</span><h3>Processes</h3><p>Top consumers, start, stop, wait.</p></a>
+  <a class="card" href="notes/t10-services.html"><span class="card-num">10</span><h3>Services</h3><p>Status, start type, self-healing.</p></a>
+  <a class="card" href="notes/t11-registry.html"><span class="card-num">11</span><h3>Registry</h3><p>Keys vs values, read, write, back up.</p></a>
+  <a class="card" href="notes/t12-monitoring.html"><span class="card-num">12</span><h3>System info &amp; monitoring</h3><p>CIM, counters, thresholds, HTML reports.</p></a>
+  <a class="card" href="notes/t13-logs.html"><span class="card-num">13</span><h3>Logs: read &amp; write</h3><p>Event logs, parsing text logs, <code>Write-Log</code>.</p></a>
+</div>
+<h3 id="g-later">Later &amp; elsewhere</h3>
+<div class="cards">
+  <a class="card" href="notes/t14-jobs.html"><span class="card-num">14</span><h3>Background jobs</h3><p>Jobs, thread jobs, <code>-Parallel</code>.</p></a>
+  <a class="card" href="notes/t15-scheduled-tasks.html"><span class="card-num">15</span><h3>Scheduled tasks</h3><p>Action, trigger, principal; run unattended.</p></a>
+  <a class="card" href="notes/t16-remoting.html"><span class="card-num">16</span><h3>PowerShell Remoting</h3><p>WinRM, <code>Invoke-Command</code>, sessions.</p></a>
+</div>
+<h3 id="g-users">Users &amp; directory</h3>
+<div class="cards">
+  <a class="card" href="notes/t17-local-users.html"><span class="card-num">17</span><h3>Local users &amp; groups</h3><p>Account lifecycle without a domain.</p></a>
+  <a class="card" href="notes/t18-active-directory.html"><span class="card-num">18</span><h3>Active Directory</h3><p>Find, create, unlock, disable, groups, OUs.</p></a>
+</div>
+<h3 id="g-auto">Putting it together</h3>
+<div class="cards">
+  <a class="card" href="notes/t19-automation-scripts.html"><span class="card-num">19</span><h3>Writing automation scripts</h3><p>The template: config, log, idempotent, exit code.</p></a>
+  <a class="card" href="notes/t20-deployment.html"><span class="card-num">20</span><h3>Deployment tasks</h3><p>Check, back up, copy/install, verify, roll back.</p></a>
+</div>
+
+<h2 id="labs">3 · Labs</h2>
+<div class="table-wrap"><table>
+<tr><th>Lab</th><th>You build</th><th>Do it after</th><th>Runs on</th></tr>
+<tr><td><a href="labs/lab01-admin-module.html">L1</a></td><td>AdminTools module with validated functions</td><td>Topics 01–02</td><td>Any OS</td></tr>
+<tr><td><a href="labs/lab02-data-converter.html">L2</a></td><td>CSV ↔ JSON ↔ XML converter, outdated-software report</td><td>Topics 03–06</td><td>Any OS</td></tr>
+<tr><td><a href="labs/lab03-helpdesk-menu.html">L3</a></td><td>Help-desk menu with validation and audit log</td><td>Topic 07</td><td>Any OS</td></tr>
+<tr><td><a href="labs/lab04-gui-form.html">L4</a></td><td>GUI new-joiner form</td><td>Topic 08</td><td>Windows</td></tr>
+<tr><td><a href="labs/lab05-health-check.html">L5</a></td><td>System health check with HTML report and auto-fix</td><td>Topics 09–12</td><td>Windows</td></tr>
+<tr><td><a href="labs/lab06-log-analyser.html">L6</a></td><td>Log analyser with detectors</td><td>Topic 13</td><td>Any OS</td></tr>
+<tr><td><a href="labs/lab07-jobs-schedule.html">L7</a></td><td>Parallel server check + scheduled tasks</td><td>Topics 14–15</td><td>Any OS / Windows</td></tr>
+<tr><td><a href="labs/lab08-remote-inventory.html">L8</a></td><td>Remote hardware/software inventory</td><td>Topic 16</td><td>Windows</td></tr>
+<tr><td><a href="labs/lab09-user-management.html">L9</a></td><td>Bulk joiners &amp; leavers: local and AD</td><td>Topics 17–18</td><td>Windows (+ domain)</td></tr>
+<tr><td><a href="labs/lab10-deployment-project.html">L10</a></td><td>Project: deploy with backup, verify, rollback, schedule</td><td>Topics 19–20</td><td>Any OS</td></tr>
+</table></div>
+
+<h2 id="map">How the labs connect</h2>
+<ul class="flow">
+  <li><span>L1 module</span></li>
+  <li><span>L2 data</span></li>
+  <li><span>L3/L4 front-ends</span></li>
+  <li><span>L5/L6 checks</span></li>
+  <li><span>L7 schedule</span></li>
+  <li><span>L8 remote</span></li>
+  <li><span>L9 users</span></li>
+  <li class="here"><span>L10 deploy</span></li>
+</ul>
+
+<div class="callout note"><span class="ct">Which PowerShell, which OS?</span>Use <strong>PowerShell 7</strong> (<code>pwsh</code>). Topics 01–07, 09, 13–14 and 19–20 work on Windows, Linux and macOS. Services, registry, CIM, GUI, scheduled tasks, users and AD need <strong>Windows</strong>, ideally a VM where you are an administrator. See <a href="prereqs/p2-lab-setup.html">P2 Lab setup</a>.</div>
+
+<h2 id="files">Practice files</h2>
+<p>Examples read small files from <code>datasets/</code>. Open PowerShell <strong>inside this <code>unit6</code> folder</strong> so the paths work. See the <a href="reference/datasets.html">practice files</a> page.</p>
+
+</article>
+</main>
+<script src="assets/app.js"></script>
+</body>
+</html>

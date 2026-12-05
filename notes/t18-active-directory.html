@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>18 · Active Directory</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t18">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 18</div>
+<h1>Active Directory</h1>
+<p class="lead">In a college or company, every account lives in Active Directory. The <code>ActiveDirectory</code> module lets you find, create, change, unlock and disable thousands of accounts from a CSV.</p>
+<div class="meta-row"><span class="pill">Topic 18</span><span class="pill grey">~50 min</span><span class="pill grey">Windows · domain lab</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="../prereqs/p6-networks-domains.html">P6 Domains, OUs, DNs</a><a href="t17-local-users.html">17 Local users</a><a href="t01-modules.html">01 Modules</a><a href="../prereqs/p3-building-objects.html">P3 Splatting</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>Same lifecycle as local users (create → change → disable), but now with <strong>OUs</strong> (where the account lives), <strong>filters</strong> (find among thousands) and <strong>-Properties</strong> (AD returns only a few fields unless you ask for more).</p></div>
+
+<h2 id="setup">Setup: what you need</h2>
+<div class="table-wrap"><table>
+<tr><th>Piece</th><th>How</th></tr>
+<tr><td>A domain controller (lab)</td><td>Windows Server VM: <code>Install-WindowsFeature AD-Domain-Services -IncludeManagementTools</code>, then <code>Install-ADDSForest -DomainName cbcs.local</code> (reboots).</td></tr>
+<tr><td>The AD module on Windows 10/11</td><td><code>Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0</code> (admin)</td></tr>
+<tr><td>The AD module on a server</td><td><code>Install-WindowsFeature RSAT-AD-PowerShell</code></td></tr>
+<tr><td>Check</td><td><code>Get-Module ActiveDirectory -ListAvailable</code></td></tr>
+</table></div>
+<div class="callout note"><span class="ct">No domain at all?</span>Practise the same lifecycle with local users (topic 17), and read this page for the AD versions. Lab 9 has a local-user part and an AD part.</div>
+
+<h2 id="find">Find users</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-ADUser -Identity aarav.sharma</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>DistinguishedName : CN=Aarav Sharma,OU=IT,OU=Staff,DC=cbcs,DC=local
+Enabled           : True
+GivenName         : Aarav
+Name              : Aarav Sharma
+ObjectClass       : user
+SamAccountName    : aarav.sharma
+Surname           : Sharma
+UserPrincipalName : aarav.sharma@cbcs.local</pre></div>
+<p>Only about 10 default properties come back. Ask for more by name:</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-ADUser aarav.sharma -Properties Department, Title, LastLogonDate, LockedOut |
+    Select-Object Name, Department, Title, LastLogonDate, LockedOut</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Name          : Aarav Sharma
+Department    : IT
+Title         : Support Engineer
+LastLogonDate : 04-12-2026 17:42:10
+LockedOut     : False</pre></div>
+<div class="callout warn"><span class="ct">Avoid -Properties *</span>It works, but it pulls 100+ fields per user. On 10,000 users that's slow and heavy on the DC. Name the properties you need.</div>
+
+<h3 id="filter">Filter many users</h3>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-ADUser -Filter "Department -eq 'IT'" -Properties Department | Select-Object Name, Department
+Get-ADUser -Filter "Name -like 'A*'" | Select-Object Name
+Get-ADUser -Filter * -SearchBase 'OU=Staff,DC=cbcs,DC=local' | Measure-Object</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Name          Department
+----          ----------
+Aarav Sharma  IT
+Sneha Iyer    IT
+
+Name
+----
+Aarav Sharma
+Ananya Das
+
+Count    : 8</pre></div>
+<p><code>-Filter</code> uses PowerShell-style operators inside a <strong>string</strong>, but the DC does the filtering (fast). <code>-SearchBase</code> limits the search to one OU.</p>
+
+<h2 id="ou">Create an OU structure</h2>
+<div class="code"><div class="code-head">powershell · domain admin</div><pre><code class="language-powershell">$root = 'DC=cbcs,DC=local'
+New-ADOrganizationalUnit -Name 'Staff' -Path $root
+foreach ($dept in 'IT', 'HR', 'Finance', 'Sales') {
+    New-ADOrganizationalUnit -Name $dept -Path "OU=Staff,$root"
+}
+Get-ADOrganizationalUnit -Filter * | Select-Object DistinguishedName</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>DistinguishedName
+-----------------
+OU=Domain Controllers,DC=cbcs,DC=local
+OU=Staff,DC=cbcs,DC=local
+OU=IT,OU=Staff,DC=cbcs,DC=local
+OU=HR,OU=Staff,DC=cbcs,DC=local
+OU=Finance,OU=Staff,DC=cbcs,DC=local
+OU=Sales,OU=Staff,DC=cbcs,DC=local</pre></div>
+
+<h2 id="create">Create a user</h2>
+<p><code>New-ADUser</code> has many parameters, which makes it a perfect case for splatting.</p>
+<div class="code"><div class="code-head">powershell · domain admin</div><pre><code class="language-powershell">$user = @{
+    Name                  = 'Priya Nair'
+    GivenName             = 'Priya'
+    Surname               = 'Nair'
+    SamAccountName        = 'priya.nair'
+    UserPrincipalName     = 'priya.nair@cbcs.local'
+    Department            = 'HR'
+    Title                 = 'HR Executive'
+    Path                  = 'OU=HR,OU=Staff,DC=cbcs,DC=local'
+    AccountPassword       = (Read-Host 'Initial password' -AsSecureString)
+    ChangePasswordAtLogon = $true
+    Enabled               = $true
+}
+New-ADUser @user -PassThru | Select-Object Name, Enabled, DistinguishedName</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Name       Enabled DistinguishedName
+----       ------- -----------------
+Priya Nair    True CN=Priya Nair,OU=HR,OU=Staff,DC=cbcs,DC=local</pre></div>
+<div class="callout warn"><span class="ct">Enabled needs a password</span>Without <code>AccountPassword</code>, a new account is created <strong>disabled</strong>.</div>
+
+<h2 id="daily">Daily help-desk jobs</h2>
+<div class="table-wrap"><table>
+<tr><th>Job</th><th>Command</th></tr>
+<tr><td>Unlock</td><td><code>Unlock-ADAccount priya.nair</code></td></tr>
+<tr><td>Reset password</td><td><code>Set-ADAccountPassword priya.nair -Reset -NewPassword $pw</code> then <code>Set-ADUser priya.nair -ChangePasswordAtLogon $true</code></td></tr>
+<tr><td>Change details</td><td><code>Set-ADUser priya.nair -Title 'Senior Recruiter' -Department HR</code></td></tr>
+<tr><td>Disable / enable</td><td><code>Disable-ADAccount kabir.singh</code> / <code>Enable-ADAccount kabir.singh</code></td></tr>
+<tr><td>Move to another OU</td><td><code>Get-ADUser kabir.singh | Move-ADObject -TargetPath 'OU=Disabled,DC=cbcs,DC=local'</code></td></tr>
+<tr><td>Delete</td><td><code>Remove-ADUser kabir.singh -WhatIf</code></td></tr>
+</table></div>
+
+<h2 id="groups">Groups</h2>
+<div class="code"><div class="code-head">powershell · domain admin</div><pre><code class="language-powershell">New-ADGroup -Name 'HR-Team' -GroupScope Global -Path 'OU=HR,OU=Staff,DC=cbcs,DC=local'
+Add-ADGroupMember -Identity 'HR-Team' -Members priya.nair, isha.patel
+Get-ADGroupMember 'HR-Team' | Select-Object Name
+Get-ADPrincipalGroupMembership priya.nair | Select-Object Name</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Name
+----
+Priya Nair
+Isha Patel
+
+Name
+----
+Domain Users
+HR-Team</pre></div>
+
+<h2 id="search">Search-ADAccount: find problems</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Search-ADAccount -LockedOut | Select-Object Name, LastLogonDate
+Search-ADAccount -AccountInactive -TimeSpan 90.00:00:00 -UsersOnly | Select-Object Name, LastLogonDate
+Search-ADAccount -PasswordExpired | Select-Object Name
+Search-ADAccount -AccountDisabled -UsersOnly | Select-Object Name</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Name        LastLogonDate
+----        -------------
+Kabir Singh 05-12-2026 08:15:41
+
+Name          LastLogonDate
+----          -------------
+Old Intern    02-07-2026 10:12:00</pre></div>
+<p><code>90.00:00:00</code> is a TimeSpan: 90 days, 0 hours, 0 minutes, 0 seconds.</p>
+
+<h2 id="computers">Computers</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-ADComputer -Filter "OperatingSystem -like '*Server*'" -Properties OperatingSystem |
+    Select-Object Name, OperatingSystem</code></pre></div>
+<p>The names that come back can feed straight into <code>Invoke-Command -ComputerName</code> (topic 16).</p>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Joiners, movers, leavers</h3>
+<div class="table-wrap"><table>
+<tr><th>Event</th><th>Input</th><th>Script does</th></tr>
+<tr><td>Joiner</td><td><code>new_users.csv</code> from HR</td><td>Create user in the department OU, add to the department group, set must-change-password</td></tr>
+<tr><td>Mover</td><td>"Rohan moves Finance → Sales"</td><td><code>Set-ADUser</code> department/title, <code>Move-ADObject</code>, swap groups</td></tr>
+<tr><td>Leaver</td><td><code>leavers.txt</code></td><td>Disable, remove from groups, move to <code>OU=Disabled</code>, stamp the date in Description</td></tr>
+</table></div>
+<p>You script all three in <a href="../labs/lab09-user-management.html">Lab 9</a>.</p>
+</div>
+
+<h2 id="try">Try it (domain lab)</h2>
+<ol class="steps">
+  <li>Show the Department and Title of any user.</li>
+  <li>Count enabled users in your domain.</li>
+  <li>Create user <code>lab.tester</code> in an OU you create, then disable and delete it.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-ADUser aarav.sharma -Properties Department, Title | Select-Object Name, Department, Title
+(Get-ADUser -Filter 'Enabled -eq $true').Count
+New-ADOrganizationalUnit -Name Lab -Path 'DC=cbcs,DC=local' -ProtectedFromAccidentalDeletion $false
+New-ADUser -Name 'Lab Tester' -SamAccountName lab.tester -Path 'OU=Lab,DC=cbcs,DC=local' `
+    -AccountPassword (Read-Host -AsSecureString 'pw') -Enabled $true
+Disable-ADAccount lab.tester
+Remove-ADUser lab.tester -Confirm:$false</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li>Module: <code>ActiveDirectory</code> (RSAT). Lab needs a domain controller.</li>
+  <li><code>Get-ADUser -Identity</code> / <code>-Filter "Prop -eq 'x'"</code> / <code>-SearchBase</code> / <code>-Properties</code>.</li>
+  <li><code>New-ADUser</code> with splatting; password + <code>Enabled</code> + <code>Path</code> (OU).</li>
+  <li><code>Unlock-ADAccount</code>, <code>Set-ADAccountPassword -Reset</code>, <code>Disable-ADAccount</code>, <code>Move-ADObject</code>.</li>
+  <li><code>Add-ADGroupMember</code>, <code>Search-ADAccount -LockedOut / -AccountInactive</code>.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>Why does <code>Get-ADUser</code> not show the Department of a user by default?</strong> To keep queries fast, AD cmdlets return only a small default set of properties. Extra attributes like Department must be requested with <code>-Properties Department</code>.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

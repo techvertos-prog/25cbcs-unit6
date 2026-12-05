@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab 3 · Help-desk menu</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="lab03">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Labs / Lab 3</div>
+<h1>Lab 3: Help-desk menu</h1>
+<p class="lead">Build <code>helpdesk.ps1</code>: a safe, menu-driven tool for level-1 staff. It validates every input, asks before any change, and logs every action.</p>
+<div class="meta-row"><span class="pill">Lab 3</span><span class="pill grey">Intermediate</span><span class="pill grey">~60 min</span><span class="pill grey">Any OS (option 4: Windows)</span></div>
+
+<div class="prereq"><span class="ct">Topics used:</span><a href="../notes/t07-menus-prompts.html">07 Menus &amp; prompts</a><a href="../notes/t03-file-handling.html">03 Files</a><a href="../notes/t09-processes.html">09 Processes</a><a href="../notes/t10-services.html">10 Services</a><a href="../notes/t13-logs.html">13 Logs</a></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> First-line support</h3>
+<p>The help desk gets the same five requests all day: "Is the new joiner set up?", "I need a temporary password", "My PC is slow", "Printing is broken", "Why can't I log in?". Give them one menu that answers all five, without letting them break anything.</p>
+</div>
+
+<h2 id="aim">Aim</h2>
+<ul class="check">
+  <li>Drive a menu from one hashtable.</li>
+  <li>Validate input in a loop.</li>
+  <li>Use <code>PromptForChoice</code> before a change.</li>
+  <li>Log every action with a timestamp and the operator's name.</li>
+</ul>
+
+<h2 id="plan">Plan</h2>
+<div class="table-wrap"><table>
+<tr><th>Key</th><th>Option</th><th>Function</th><th>Uses</th></tr>
+<tr><td>1</td><td>Find a new joiner</td><td><code>Find-Joiner</code></td><td><code>new_users.csv</code></td></tr>
+<tr><td>2</td><td>Temporary password</td><td><code>New-TempPassword</code></td><td>Lab 1 idea</td></tr>
+<tr><td>3</td><td>"My PC is slow"</td><td><code>Show-TopProcess</code></td><td><code>Get-Process</code></td></tr>
+<tr><td>4</td><td>Fix printing</td><td><code>Restart-Spooler</code></td><td><code>Restart-Service</code> + confirm</td></tr>
+<tr><td>5</td><td>Login problems</td><td><code>Find-LogEntry</code></td><td><code>app.log</code></td></tr>
+<tr><td>Q</td><td>Quit</td><td></td><td></td></tr>
+</table></div>
+
+<h2 id="tasks">Tasks</h2>
+
+<div class="task">
+<span class="task-tag">Task 1</span>
+<h3 id="t1">Logging and the input helper</h3>
+<p>Two helpers every option will use. Put them at the top of <code>helpdesk.ps1</code>.</p>
+<div class="code"><div class="code-head">powershell · helpdesk.ps1</div><pre><code class="language-powershell">$LogFile = Join-Path $PSScriptRoot 'logs/helpdesk.log'
+
+function Write-Log {
+    param([string]$Message)
+    New-Item -ItemType Directory -Path (Split-Path $LogFile) -Force | Out-Null
+    $line = '{0:yyyy-MM-dd HH:mm:ss} {1,-10} {2}' -f (Get-Date), [Environment]::UserName, $Message
+    Add-Content -Path $LogFile -Value $line
+}
+
+function Read-Valid {
+    param(
+        [string]$Prompt,
+        [string]$Pattern,            # regex the answer must match
+        [string]$Example
+    )
+    while ($true) {
+        $answer = (Read-Host $Prompt).Trim()
+        if ($answer -match $Pattern) { return $answer }
+        Write-Host "  Please enter something like: $Example" -ForegroundColor Yellow
+    }
+}</code></pre></div>
+<p><code>Read-Valid</code> keeps asking until the answer matches. <code>return</code> leaves the loop and the function.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 2</span>
+<h3 id="t2">Options 1 and 5: search CSV and log</h3>
+<div class="code"><div class="code-head">powershell · helpdesk.ps1 (add)</div><pre><code class="language-powershell">function Find-Joiner {
+    $name = Read-Valid -Prompt 'Part of first or last name' -Pattern '^[A-Za-z]{2,}$' -Example 'nai'
+    $hits = Import-Csv (Join-Path $PSScriptRoot 'datasets/new_users.csv') |
+        Where-Object { $_.FirstName -like "*$name*" -or $_.LastName -like "*$name*" }
+    if ($hits) { $hits | Format-Table FirstName, LastName, Department, Title, City | Out-Host }
+    else       { Write-Host "  No joiner matching '$name'" -ForegroundColor Yellow }
+    Write-Log "Find-Joiner '$name' -&gt; $(@($hits).Count) result(s)"
+}
+
+function Find-LogEntry {
+    $user = Read-Valid -Prompt 'Username (first.last)' -Pattern '^[a-z]+\.[a-z]+$' -Example 'kabir.singh'
+    $lines = Select-String -Path (Join-Path $PSScriptRoot 'datasets/app.log') -Pattern ([regex]::Escape($user))
+    if ($lines) { $lines.Line | Out-Host } else { Write-Host '  Nothing in the log.' }
+    Write-Log "Find-LogEntry $user -&gt; $(@($lines).Count) line(s)"
+}</code></pre></div>
+<div class="output"><div class="out-head">output · option 1 then option 5</div><pre>Part of first or last name: n
+  Please enter something like: nai
+Part of first or last name: na
+
+FirstName LastName Department Title         City
+--------- -------- ---------- -----         ----
+Priya     Nair     HR         HR Executive  Mumbai
+Ananya    Das      Sales      Sales Manager Delhi
+
+Username (first.last): kabir.singh
+2026-12-01 08:15:22 [ERROR] [web01] Login failed: kabir.singh
+2026-12-01 08:15:30 [ERROR] [web01] Login failed: kabir.singh
+2026-12-01 08:15:41 [ERROR] [web01] Login failed: kabir.singh</pre></div>
+<p><code>[regex]::Escape()</code> stops the dot in <code>kabir.singh</code> from acting as a regex wildcard. <code>@($hits).Count</code> works even when there is only one result or none.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 3</span>
+<h3 id="t3">Options 2 and 3: password and slow PC</h3>
+<div class="code"><div class="code-head">powershell · helpdesk.ps1 (add)</div><pre><code class="language-powershell">function New-TempPassword {
+    $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%'.ToCharArray()
+    $pw = -join (1..12 | ForEach-Object { Get-Random -InputObject $chars })
+    Write-Host "  Temporary password: $pw" -ForegroundColor Green
+    Write-Host '  Tell the user to change it at first log-on.'
+    Write-Log 'New-TempPassword generated (not logged)'
+}
+
+function Show-TopProcess {
+    Get-Process | Sort-Object CPU -Descending |
+        Select-Object -First 5 Name, Id,
+            @{ n = 'CPU(s)';   e = { [math]::Round($_.CPU, 1) } },
+            @{ n = 'MemoryMB'; e = { [math]::Round($_.WorkingSet64 / 1MB) } } |
+        Format-Table | Out-Host
+    Write-Log 'Show-TopProcess'
+}</code></pre></div>
+<div class="callout warn"><span class="ct">Never log secrets</span>The log notes that a password was generated, but never the password itself.</div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 4</span>
+<h3 id="t4">Option 4: restart the spooler, with confirmation</h3>
+<div class="code"><div class="code-head">powershell · helpdesk.ps1 (add)</div><pre><code class="language-powershell">function Restart-Spooler {
+    if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
+        Write-Host '  Windows only.' -ForegroundColor Yellow; return
+    }
+    $svc = Get-Service -Name Spooler
+    Write-Host "  Print Spooler is $($svc.Status)"
+    $answer = $Host.UI.PromptForChoice('Fix printing', 'Restart the Print Spooler now?', ('&amp;Yes', '&amp;No'), 1)
+    if ($answer -ne 0) { Write-Host '  Cancelled.'; Write-Log 'Restart-Spooler cancelled'; return }
+    try {
+        Restart-Service -Name Spooler -ErrorAction Stop
+        Write-Host "  Done. Spooler is $((Get-Service Spooler).Status)" -ForegroundColor Green
+        Write-Log 'Restart-Spooler OK'
+    }
+    catch {
+        Write-Host "  Failed: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Log "Restart-Spooler FAILED: $($_.Exception.Message)"
+    }
+}</code></pre></div>
+<div class="output"><div class="out-head">output · admin window, you press Y</div><pre>  Print Spooler is Running
+Fix printing
+Restart the Print Spooler now?
+[Y] Yes  [N] No  [?] Help (default is "N"): Y
+  Done. Spooler is Running</pre></div>
+<p><code>$IsWindows</code> exists only in PowerShell 7. In 5.1 you are always on Windows, so the <code>PSEdition</code> check covers both.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 5</span>
+<h3 id="t5">The data-driven menu loop</h3>
+<div class="code"><div class="code-head">powershell · helpdesk.ps1 (add at the bottom)</div><pre><code class="language-powershell">$menu = [ordered]@{
+    '1' = @{ Text = 'Find a new joiner';         Action = { Find-Joiner } }
+    '2' = @{ Text = 'Generate a temp password';  Action = { New-TempPassword } }
+    '3' = @{ Text = '"My PC is slow" (top CPU)'; Action = { Show-TopProcess } }
+    '4' = @{ Text = 'Fix printing (restart)';    Action = { Restart-Spooler } }
+    '5' = @{ Text = 'Login problems (search log)'; Action = { Find-LogEntry } }
+    'Q' = @{ Text = 'Quit';                      Action = { } }
+}
+
+Write-Log 'Session started'
+do {
+    Write-Host "`n====== HELP-DESK TOOL ======" -ForegroundColor Cyan
+    foreach ($k in $menu.Keys) { Write-Host (" [{0}] {1}" -f $k, $menu[$k].Text) }
+    $pick = (Read-Host 'Choose').Trim().ToUpper()
+    if ($menu.Contains($pick)) { &amp; $menu[$pick].Action }
+    else { Write-Host "  '$pick' is not on the menu." -ForegroundColor Yellow }
+} until ($pick -eq 'Q')
+Write-Log 'Session ended'</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>====== HELP-DESK TOOL ======
+ [1] Find a new joiner
+ [2] Generate a temp password
+ [3] "My PC is slow" (top CPU)
+ [4] Fix printing (restart)
+ [5] Login problems (search log)
+ [Q] Quit
+Choose: 2
+  Temporary password: k7#RmP2x!aQe
+  Tell the user to change it at first log-on.</pre></div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 6</span>
+<h3 id="t6">Check the audit log</h3>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">./helpdesk.ps1          # try every option, then Q
+Get-Content logs/helpdesk.log</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>2026-12-05 12:01:10 you        Session started
+2026-12-05 12:01:18 you        Find-Joiner 'na' -&gt; 2 result(s)
+2026-12-05 12:01:25 you        New-TempPassword generated (not logged)
+2026-12-05 12:01:31 you        Show-TopProcess
+2026-12-05 12:01:40 you        Restart-Spooler cancelled
+2026-12-05 12:01:52 you        Find-LogEntry kabir.singh -&gt; 3 line(s)
+2026-12-05 12:01:55 you        Session ended</pre></div>
+</div>
+
+<h2 id="challenge">Challenge</h2>
+<ol class="steps">
+  <li>Add option <strong>6: Disk space</strong> that shows free GB per drive (<code>Get-PSDrive</code>).</li>
+  <li>Use <code>Write-Progress</code> while searching a large log.</li>
+  <li>Add a PIN check at start-up: three wrong tries ends the script.</li>
+</ol>
+
+<h2 id="viva">Viva questions</h2>
+<details><summary>Why is the menu stored in a hashtable?</summary><p>The menu text and the action live together, so adding an option means adding one line. The display loop and the dispatcher stay the same.</p></details>
+<details><summary>What does <code>&amp; $menu[$pick].Action</code> do?</summary><p><code>&amp;</code> is the call operator. It runs the script block stored in the <code>Action</code> key of the chosen entry.</p></details>
+<details><summary>Why is the default answer for the restart prompt "No"?</summary><p>Pressing Enter by accident must not change anything. Dangerous actions should need an explicit Yes.</p></details>
+<details><summary>Why <code>| Out-Host</code> after <code>Format-Table</code> inside a menu?</summary><p>It forces the table to print immediately. Otherwise PowerShell may delay it until after the next prompt.</p></details>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

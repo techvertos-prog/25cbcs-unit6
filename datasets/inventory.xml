@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Inventory updated="2026-12-01">
+  <Computer Name="LAB-PC01" Type="Desktop">
+    <Owner>aarav.sharma</Owner>
+    <OS>Windows 11</OS>
+    <RAMGB>16</RAMGB>
+    <Software>
+      <App Name="Chrome" Version="131.0" />
+      <App Name="7-Zip" Version="24.08" />
+    </Software>
+  </Computer>
+  <Computer Name="LAB-PC02" Type="Laptop">
+    <Owner>priya.nair</Owner>
+    <OS>Windows 10</OS>
+    <RAMGB>8</RAMGB>
+    <Software>
+      <App Name="Chrome" Version="129.0" />
+    </Software>
+  </Computer>
+  <Computer Name="LAB-SRV01" Type="Server">
+    <Owner>sneha.iyer</Owner>
+    <OS>Windows Server 2022</OS>
+    <RAMGB>32</RAMGB>
+    <Software>
+      <App Name="IIS" Version="10.0" />
+      <App Name="7-Zip" Version="23.01" />
+    </Software>
+  </Computer>
+</Inventory>

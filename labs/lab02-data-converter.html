@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab 2 · CSV, JSON &amp; XML converter</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="lab02">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Labs / Lab 2</div>
+<h1>Lab 2: CSV, JSON &amp; XML converter</h1>
+<p class="lead">Take HR's joiner CSV and the asset team's XML. Enrich them, convert between all three formats, find outdated software, and safely update a JSON config.</p>
+<div class="meta-row"><span class="pill">Lab 2</span><span class="pill grey">Intermediate</span><span class="pill grey">~60 min</span><span class="pill grey">Any OS</span></div>
+
+<div class="prereq"><span class="ct">Topics used:</span><a href="../notes/t03-file-handling.html">03 Files</a><a href="../notes/t04-csv.html">04 CSV</a><a href="../notes/t05-json.html">05 JSON</a><a href="../notes/t06-xml.html">06 XML</a><a href="../prereqs/p3-building-objects.html">P3 Objects</a></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Three teams, three formats</h3>
+<p>HR sends <strong>CSV</strong>, the asset tool exports <strong>XML</strong>, and the monitoring script reads <strong>JSON</strong>. You are the glue. All files go to an <code>out/</code> folder; the <code>datasets/</code> originals stay untouched.</p>
+</div>
+
+<h2 id="aim">Aim</h2>
+<ul class="check">
+  <li>Add computed columns to a CSV and export it.</li>
+  <li>Reshape data into grouped JSON and read it back.</li>
+  <li>Build an XML document from scratch.</li>
+  <li>Flatten nested XML and compare versions.</li>
+  <li>Edit a JSON config safely, with a backup.</li>
+</ul>
+
+<h2 id="plan">Plan</h2>
+<ul class="flow">
+  <li><span>CSV → accounts.csv</span></li>
+  <li><span>→ JSON by dept</span></li>
+  <li><span>→ XML</span></li>
+  <li><span>XML → outdated.json</span></li>
+  <li class="here"><span>Edit monitor.json</span></li>
+</ul>
+<p>Put all tasks in one script, <code>convert.ps1</code>, in the <code>unit6</code> folder. Start it with:</p>
+<div class="code"><div class="code-head">powershell · convert.ps1</div><pre><code class="language-powershell">New-Item -ItemType Directory out -Force | Out-Null</code></pre></div>
+
+<h2 id="tasks">Tasks</h2>
+
+<div class="task">
+<span class="task-tag">Task 1</span>
+<h3 id="t1">Enrich the CSV</h3>
+<div class="code"><div class="code-head">powershell · convert.ps1 (add)</div><pre><code class="language-powershell">$accounts = Import-Csv datasets/new_users.csv | Select-Object FirstName, LastName, Department, Title,
+    @{ n = 'Username'; e = { ('{0}.{1}' -f $_.FirstName, $_.LastName).ToLower() } },
+    @{ n = 'Email';    e = { ('{0}.{1}@cbcs.local' -f $_.FirstName, $_.LastName).ToLower() } },
+    @{ n = 'OU';       e = { "OU=$($_.Department),OU=Staff,DC=cbcs,DC=local" } }
+$accounts | Export-Csv out/accounts.csv
+$accounts | Select-Object -First 2 | Format-List</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>FirstName  : Aarav
+LastName   : Sharma
+Department : IT
+Title      : Support Engineer
+Username   : aarav.sharma
+Email      : aarav.sharma@cbcs.local
+OU         : OU=IT,OU=Staff,DC=cbcs,DC=local
+
+FirstName  : Priya
+...</pre></div>
+<p>The <code>OU</code> column is ready for <code>New-ADUser -Path</code> in Lab 9.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 2</span>
+<h3 id="t2">Group by department into JSON</h3>
+<p>A flat list becomes <code>{ "HR": [ … ], "IT": [ … ] }</code>.</p>
+<div class="code"><div class="code-head">powershell · convert.ps1 (add)</div><pre><code class="language-powershell">$byDept = [ordered]@{}
+foreach ($g in $accounts | Group-Object Department) {
+    $byDept[$g.Name] = @($g.Group | Select-Object Username, Title)
+}
+$byDept | ConvertTo-Json -Depth 5 | Set-Content out/accounts-by-dept.json
+
+# read it back to prove it works
+$check = Get-Content out/accounts-by-dept.json -Raw | ConvertFrom-Json
+$check.HR.Username</code></pre></div>
+<div class="output"><div class="out-head">output · and the start of the file</div><pre>priya.nair
+isha.patel
+
+{
+  "Finance": [
+    {
+      "Username": "rohan.mehta",
+      "Title": "Accountant"
+    },
+    ...</pre></div>
+<p><code>@( … )</code> keeps a one-person department as a JSON <em>list</em> instead of a single object.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 3</span>
+<h3 id="t3">Build an XML document</h3>
+<div class="code"><div class="code-head">powershell · convert.ps1 (add)</div><pre><code class="language-powershell">$doc  = New-Object System.Xml.XmlDocument
+$doc.AppendChild($doc.CreateXmlDeclaration('1.0', 'utf-8', $null)) | Out-Null
+$root = $doc.AppendChild($doc.CreateElement('Accounts'))
+$root.SetAttribute('created', (Get-Date -Format 'yyyy-MM-dd'))
+
+foreach ($a in $accounts) {
+    $node = $doc.CreateElement('Account')
+    $node.SetAttribute('Username', $a.Username)            # attribute
+    foreach ($field in 'Department', 'Title', 'Email') {
+        $child = $doc.CreateElement($field)                 # child element
+        $child.InnerText = $a.$field
+        $node.AppendChild($child) | Out-Null
+    }
+    $root.AppendChild($node) | Out-Null
+}
+$doc.Save((Join-Path $PWD 'out/accounts.xml'))
+Get-Content out/accounts.xml -TotalCount 8</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+&lt;Accounts created="2026-12-05"&gt;
+  &lt;Account Username="aarav.sharma"&gt;
+    &lt;Department&gt;IT&lt;/Department&gt;
+    &lt;Title&gt;Support Engineer&lt;/Title&gt;
+    &lt;Email&gt;aarav.sharma@cbcs.local&lt;/Email&gt;
+  &lt;/Account&gt;
+  &lt;Account Username="priya.nair"&gt;</pre></div>
+<p><code>$a.$field</code> reads a property whose name is stored in a variable.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 4</span>
+<h3 id="t4">XML inventory → outdated software report</h3>
+<div class="code"><div class="code-head">powershell · convert.ps1 (add)</div><pre><code class="language-powershell">[xml]$inv = Get-Content datasets/inventory.xml -Raw
+$apps = foreach ($pc in $inv.Inventory.Computer) {
+    foreach ($app in $pc.Software.App) {
+        [pscustomobject]@{ Computer = $pc.Name; Owner = $pc.Owner; App = $app.Name; Version = $app.Version }
+    }
+}
+$apps | Export-Csv out/apps.csv
+
+$minimum  = @{ 'Chrome' = '130.0'; '7-Zip' = '24.0' }
+$outdated = $apps | Where-Object {
+    $minimum.ContainsKey($_.App) -and [version]$_.Version -lt [version]$minimum[$_.App]
+}
+$outdated | Format-Table
+$outdated | ConvertTo-Json | Set-Content out/outdated.json</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Computer  Owner      App    Version
+--------  -----      ---    -------
+LAB-PC02  priya.nair Chrome 129.0
+LAB-SRV01 sneha.iyer 7-Zip  23.01</pre></div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 5</span>
+<h3 id="t5">Edit a JSON config safely</h3>
+<p>Back up first, change only what's needed, and make the change idempotent: running it twice must not add Dhcp twice.</p>
+<div class="code"><div class="code-head">powershell · convert.ps1 (add)</div><pre><code class="language-powershell">Copy-Item datasets/monitor.json out/monitor.json
+Copy-Item out/monitor.json out/monitor.json.bak            # backup
+
+$cfg = Get-Content out/monitor.json -Raw | ConvertFrom-Json
+$before = $cfg.Thresholds.DiskFreePercent
+if ('Dhcp' -notin $cfg.Services) { $cfg.Services += 'Dhcp' }
+$cfg.Thresholds.DiskFreePercent = 20
+$cfg | ConvertTo-Json -Depth 5 | Set-Content out/monitor.json
+
+"DiskFreePercent: $before -&gt; $($cfg.Thresholds.DiskFreePercent)"
+"Services: $($cfg.Services -join ', ')"</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>DiskFreePercent: 15 -&gt; 20
+Services: Spooler, W32Time, BITS, WinRM, Dhcp</pre></div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 6</span>
+<h3 id="t6">Run it and list the results</h3>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">./convert.ps1
+Get-ChildItem out -File | Select-Object Name, Length</code></pre></div>
+<div class="output"><div class="out-head">output · sizes approximate</div><pre>Name                  Length
+----                  ------
+accounts-by-dept.json    686
+accounts.csv             973
+accounts.xml            1341
+apps.csv                 236
+monitor.json             307
+monitor.json.bak         263
+outdated.json            215</pre></div>
+<p>Run it a second time. The output is the same, and Dhcp is still listed only once.</p>
+</div>
+
+<h2 id="challenge">Challenge</h2>
+<ol class="steps">
+  <li>Turn <code>out/accounts.xml</code> back into a CSV and check it matches <code>out/accounts.csv</code> for Username and Email.</li>
+  <li>Add <code>-InputCsv</code> and <code>-OutFolder</code> parameters (with <code>ValidateScript</code>) to <code>convert.ps1</code>.</li>
+  <li>Write an HTML page of the outdated software with <code>ConvertTo-Html</code>.</li>
+</ol>
+<details><summary>Hint for 1</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">[xml]$x = Get-Content out/accounts.xml -Raw
+$fromXml = $x.Accounts.Account | Select-Object Username, Email
+$fromCsv = Import-Csv out/accounts.csv | Select-Object Username, Email
+Compare-Object $fromXml $fromCsv -Property Username, Email    # no output = identical</code></pre></div>
+</details>
+
+<h2 id="viva">Viva questions</h2>
+<details><summary>Why do we use <code>-Depth</code> with <code>ConvertTo-Json</code> here?</summary><p>The data is three levels deep (department → list → user object). The default depth of 2 would flatten the inner objects into text.</p></details>
+<details><summary>Why compare with <code>[version]</code> instead of strings?</summary><p>String comparison goes character by character, so "129.0" &gt; "130.0" is false, but "9.0" &gt; "10.0" is true. <code>[version]</code> compares each number part numerically.</p></details>
+<details><summary>What makes Task 5 idempotent?</summary><p>It only adds Dhcp if it isn't already in the list, and it sets the threshold to a fixed value rather than adding to it. Running it again leaves the same result.</p></details>
+<details><summary>Element vs attribute: which did we use for Username, and why?</summary><p>An attribute, because it is a single identifying value. The other fields are child elements, which are easier to extend later.</p></details>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

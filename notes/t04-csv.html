@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>04 · CSV files</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t04">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 04</div>
+<h1>CSV files</h1>
+<p class="lead">CSV is how HR, finance and Excel hand data to IT. PowerShell turns each row into an object, so a list of 500 new joiners becomes 500 objects you can loop over.</p>
+<div class="meta-row"><span class="pill">Topic 04</span><span class="pill grey">~35 min</span><span class="pill grey">Any OS</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="../prereqs/p4-data-formats.html">P4 CSV, JSON &amp; XML</a><a href="t03-file-handling.html">03 File handling</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p><code>Import-Csv</code>: rows → objects (header = property names). <code>Export-Csv</code>: objects → rows. In between, use the normal pipeline: <code>Where</code>, <code>Select</code>, <code>Sort</code>, <code>Group</code>.</p></div>
+
+<ul class="flow">
+  <li><span>users.csv</span></li>
+  <li><span>Import-Csv</span></li>
+  <li><span>filter / add columns</span></li>
+  <li class="here"><span>Export-Csv</span></li>
+</ul>
+
+<h2 id="import">Import: rows become objects</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$users = Import-Csv datasets/new_users.csv
+$users.Count
+$users[0].FirstName
+$users | Select-Object -First 3 | Format-Table</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>8
+Aarav
+
+FirstName LastName Department Title            City
+--------- -------- ---------- -----            ----
+Aarav     Sharma   IT         Support Engineer Pune
+Priya     Nair     HR         HR Executive     Mumbai
+Rohan     Mehta    Finance    Accountant       Pune</pre></div>
+<div class="callout warn"><span class="ct">Everything is text</span>Every CSV value comes in as a <code>[string]</code>. Convert before comparing numbers or dates: <code>[int]$_.Qty</code>, <code>[datetime]$_.JoinDate</code>.</div>
+
+<h2 id="filter">Filter, sort, group</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$users | Where-Object Department -eq 'IT' | Select-Object FirstName, LastName, Title
+$users | Group-Object City | Select-Object Name, Count</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>FirstName LastName Title
+--------- -------- -----
+Aarav     Sharma   Support Engineer
+Sneha     Iyer     System Administrator
+
+Name      Count
+----      -----
+Bengaluru     2
+Delhi         2
+Mumbai        2
+Pune          2</pre></div>
+
+<h2 id="add">Add columns</h2>
+<p>Use calculated properties (P3) to add the columns IT needs: a username and an e-mail.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$accounts = $users | Select-Object FirstName, LastName, Department,
+    @{ n = 'Username'; e = { ('{0}.{1}' -f $_.FirstName, $_.LastName).ToLower() } },
+    @{ n = 'Email';    e = { ('{0}.{1}@cbcs.local' -f $_.FirstName, $_.LastName).ToLower() } }
+$accounts | Select-Object -First 3 | Format-Table</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>FirstName LastName Department Username     Email
+--------- -------- ---------- --------     -----
+Aarav     Sharma   IT         aarav.sharma aarav.sharma@cbcs.local
+Priya     Nair     HR         priya.nair   priya.nair@cbcs.local
+Rohan     Mehta    Finance    rohan.mehta  rohan.mehta@cbcs.local</pre></div>
+
+<h2 id="export">Export: objects become rows</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$accounts | Export-Csv out/accounts.csv
+Get-Content out/accounts.csv -TotalCount 3</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>"FirstName","LastName","Department","Username","Email"
+"Aarav","Sharma","IT","aarav.sharma","aarav.sharma@cbcs.local"
+"Priya","Nair","HR","priya.nair","priya.nair@cbcs.local"</pre></div>
+<div class="callout note"><span class="ct">5.1 vs 7</span>In <strong>Windows PowerShell 5.1</strong>, always add <code>-NoTypeInformation</code>. Without it, the first line of the file is <code>#TYPE System.Management.Automation.PSCustomObject</code>, which confuses Excel. PowerShell 7 leaves it out by default.</div>
+<div class="callout warn"><span class="ct">Don't format first</span><code>... | Format-Table | Export-Csv</code> saves formatting junk, not your data. <strong>Select</strong>, then export.</div>
+
+<h3 id="append">Append rows over time</h3>
+<p><code>-Append</code> adds rows to an existing file. It suits a check that runs every few minutes.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">[pscustomobject]@{ Time = '10:30'; Server = 'web01'; Status = 'OK' }   | Export-Csv out/checks.csv -Append
+[pscustomobject]@{ Time = '10:35'; Server = 'db01';  Status = 'SLOW' } | Export-Csv out/checks.csv -Append
+Get-Content out/checks.csv</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>"Time","Server","Status"
+"10:30","web01","OK"
+"10:35","db01","SLOW"</pre></div>
+
+<h2 id="odd">Unusual CSV files</h2>
+<div class="table-wrap"><table>
+<tr><th>Problem</th><th>Fix</th></tr>
+<tr><td>Uses <code>;</code> (common in Europe) or tabs</td><td><code>Import-Csv f -Delimiter ';'</code> or <code>-Delimiter "`t"</code></td></tr>
+<tr><td>No header row</td><td><code>Import-Csv f -Header Name, Score</code></td></tr>
+<tr><td>CSV text in a variable, not a file</td><td><code>$text | ConvertFrom-Csv</code></td></tr>
+<tr><td>Need CSV text, not a file</td><td><code>$objs | ConvertTo-Csv</code></td></tr>
+<tr><td>Excel shows Hindi/Tamil names as junk</td><td><code>Export-Csv f -Encoding utf8BOM</code></td></tr>
+</table></div>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">"Aarav,90`nPriya,85" | Set-Content out/noheader.csv
+Import-Csv out/noheader.csv -Header Name, Score</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Name  Score
+----  -----
+Aarav 90
+Priya 85</pre></div>
+
+<h2 id="loop">Loop over rows to do work</h2>
+<p>This is the pattern behind every bulk job (users, mailboxes, servers):</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">foreach ($row in Import-Csv datasets/new_users.csv) {
+    $username = ('{0}.{1}' -f $row.FirstName, $row.LastName).ToLower()
+    Write-Host "Would create $username in $($row.Department)"
+}</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Would create aarav.sharma in IT
+Would create priya.nair in HR
+Would create rohan.mehta in Finance
+...</pre></div>
+
+<h2 id="html">Bonus: CSV data → HTML report</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$users | ConvertTo-Html -Property FirstName, LastName, Department -Title 'New joiners' |
+    Set-Content out/users.html
+Invoke-Item out/users.html          # opens in the browser (Windows)</code></pre></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> HR sends the joiner list</h3>
+<p>Every Monday HR e-mails <code>new_users.csv</code>. Your script reads it, adds username and e-mail columns, saves <code>accounts.csv</code> for the helpdesk, and (in topic 18) creates the accounts. A two-hour copy-paste job becomes a 10-second script.</p>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Show only users in <code>Pune</code>.</li>
+  <li>Count users per department, biggest first.</li>
+  <li>Export <code>FirstName</code> and <code>Title</code> of the HR team to <code>out/hr.csv</code>.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Import-Csv datasets/new_users.csv | Where-Object City -eq 'Pune'
+Import-Csv datasets/new_users.csv | Group-Object Department | Sort-Object Count -Descending
+Import-Csv datasets/new_users.csv | Where-Object Department -eq 'HR' |
+    Select-Object FirstName, Title | Export-Csv out/hr.csv</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li><code>Import-Csv</code> → objects; values are text, so convert numbers.</li>
+  <li>Add columns with <code>@{ n = ...; e = { ... } }</code>.</li>
+  <li><code>Export-Csv</code> (+ <code>-NoTypeInformation</code> on 5.1), <code>-Append</code> for running logs.</li>
+  <li><code>-Delimiter</code>, <code>-Header</code>, <code>ConvertFrom-Csv</code> for odd files.</li>
+  <li>Never pipe <code>Format-*</code> into <code>Export-Csv</code>.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>How does <code>Import-Csv</code> name the properties of the objects it creates?</strong> From the header row: each column heading becomes a property name, and each later line becomes one object whose property values are strings.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

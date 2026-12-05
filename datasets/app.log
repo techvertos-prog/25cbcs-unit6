@@ -1,0 +1,19 @@
+2026-12-01 08:00:01 [INFO]  [web01] Service started
+2026-12-01 08:02:14 [INFO]  [web01] User login: aarav.sharma
+2026-12-01 08:05:40 [WARN]  [db01] Query took 2.8 s
+2026-12-01 08:10:03 [INFO]  [web02] User login: priya.nair
+2026-12-01 08:15:22 [ERROR] [web01] Login failed: kabir.singh
+2026-12-01 08:15:30 [ERROR] [web01] Login failed: kabir.singh
+2026-12-01 08:15:41 [ERROR] [web01] Login failed: kabir.singh
+2026-12-01 08:30:00 [INFO]  [app01] Backup started
+2026-12-01 08:42:10 [INFO]  [app01] Backup finished in 730 s
+2026-12-01 09:01:55 [WARN]  [web02] Disk usage at 82%
+2026-12-01 09:12:08 [ERROR] [db01] Connection pool exhausted
+2026-12-01 09:12:20 [INFO]  [db01] Connection pool recovered
+2026-12-01 09:30:47 [INFO]  [web02] User login: sneha.iyer
+2026-12-01 09:45:13 [WARN]  [web02] Disk usage at 88%
+2026-12-01 10:02:36 [ERROR] [web02] Disk full: cannot write session file
+2026-12-01 10:05:00 [INFO]  [web02] Old logs removed, 3.2 GB freed
+2026-12-01 10:20:19 [ERROR] [app01] Email to priya.nair failed
+2026-12-01 10:45:58 [WARN]  [db01] Query took 3.4 s
+2026-12-01 11:00:00 [INFO]  [web01] Service stopped

@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>11 · Registry</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t11">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 11</div>
+<h1>Registry</h1>
+<p class="lead">PowerShell treats the registry like a drive. You <code>cd</code> into keys the way you would into folders, and read or write values with <code>*-ItemProperty</code>.</p>
+<div class="meta-row"><span class="pill">Topic 11</span><span class="pill grey">~35 min</span><span class="pill grey">Windows</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="../prereqs/p5-how-windows-runs.html">P5 (keys, values, hives)</a><a href="t03-file-handling.html">03 File handling</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p><strong>Keys are folders</strong>: <code>*-Item</code> cmdlets (<code>New-Item</code>, <code>Remove-Item</code>). <strong>Values are settings inside a key</strong>: <code>*-ItemProperty</code> cmdlets. Mixing them up is the number-one mistake.</p></div>
+
+<h2 id="map">Keys vs values</h2>
+<div class="table-wrap"><table>
+<tr><th>Job</th><th>Key (folder)</th><th>Value (setting)</th></tr>
+<tr><td>Read</td><td><code>Get-ChildItem</code>, <code>Get-Item</code></td><td><code>Get-ItemProperty</code>, <code>Get-ItemPropertyValue</code></td></tr>
+<tr><td>Create</td><td><code>New-Item</code></td><td><code>New-ItemProperty</code></td></tr>
+<tr><td>Change</td><td>-</td><td><code>Set-ItemProperty</code></td></tr>
+<tr><td>Delete</td><td><code>Remove-Item</code></td><td><code>Remove-ItemProperty</code></td></tr>
+<tr><td>Exists?</td><td><code>Test-Path</code></td><td><code>Get-ItemProperty … -ErrorAction SilentlyContinue</code></td></tr>
+</table></div>
+
+<h2 id="drives">The registry drives</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-PSDrive -PSProvider Registry
+Set-Location HKCU:\Software
+Get-ChildItem | Select-Object -First 4 PSChildName
+Set-Location C:\                    # back to the file system</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Name  Used (GB)  Free (GB) Provider  Root
+----  ---------  --------- --------  ----
+HKCU                       Registry  HKEY_CURRENT_USER
+HKLM                       Registry  HKEY_LOCAL_MACHINE
+
+PSChildName
+-----------
+Microsoft
+Policies
+RegisteredApplications
+Classes</pre></div>
+
+<h2 id="read">Read values</h2>
+<p>Which Windows is this? The answer lives in the registry.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$cv = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+Get-ItemProperty -Path $cv | Select-Object ProductName, DisplayVersion, CurrentBuild
+Get-ItemPropertyValue -Path $cv -Name CurrentBuild</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>ProductName    DisplayVersion CurrentBuild
+-----------    -------------- ------------
+Windows 10 Pro 24H2           26100
+
+26100</pre></div>
+<div class="callout note"><span class="ct">Fun fact</span>Windows 11 still says "Windows 10" in <code>ProductName</code>. Build 22000 or higher means Windows 11.</div>
+
+<h3 id="installed">Installed programs</h3>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$paths = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+         'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+Get-ItemProperty $paths -ErrorAction SilentlyContinue |
+    Where-Object DisplayName |
+    Select-Object DisplayName, DisplayVersion, Publisher |
+    Sort-Object DisplayName | Select-Object -First 4</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>DisplayName                  DisplayVersion   Publisher
+-----------                  --------------   ---------
+7-Zip 24.08 (x64)            24.08            Igor Pavlov
+Google Chrome                131.0.6778.86    Google LLC
+Microsoft Visual Studio Code 1.95.3           Microsoft Corporation
+PowerShell 7-x64             7.5.4.0          Microsoft Corporation</pre></div>
+<p>The <code>WOW6432Node</code> path holds 32-bit programs on 64-bit Windows.</p>
+
+<h2 id="write">Create and change (practice key)</h2>
+<p>Everything below is under <code>HKCU:\Software\CBCSLab</code>, which is safe to play with and needs no admin.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$key = 'HKCU:\Software\CBCSLab'
+New-Item -Path $key -Force | Out-Null                                    # key
+New-ItemProperty -Path $key -Name Theme   -Value 'Dark' -PropertyType String -Force | Out-Null
+New-ItemProperty -Path $key -Name MaxLogs -Value 7      -PropertyType DWord  -Force | Out-Null
+Set-ItemProperty -Path $key -Name Theme -Value 'Light'                    # change
+Get-ItemProperty -Path $key | Select-Object Theme, MaxLogs</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Theme MaxLogs
+----- -------
+Light       7</pre></div>
+<div class="table-wrap"><table>
+<tr><th>PropertyType</th><th>Holds</th></tr>
+<tr><td><code>String</code></td><td>Text</td></tr>
+<tr><td><code>DWord</code></td><td>32-bit number (most on/off settings: 0 or 1)</td></tr>
+<tr><td><code>QWord</code></td><td>64-bit number</td></tr>
+<tr><td><code>MultiString</code></td><td>List of text lines</td></tr>
+<tr><td><code>ExpandString</code></td><td>Text with <code>%VARIABLES%</code></td></tr>
+<tr><td><code>Binary</code></td><td>Raw bytes</td></tr>
+</table></div>
+
+<h2 id="delete">Delete</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Remove-ItemProperty -Path $key -Name MaxLogs        # one value
+Remove-Item -Path $key -Recurse -WhatIf             # whole key: preview
+Remove-Item -Path $key -Recurse                     # clean up</code></pre></div>
+
+<h2 id="backup">Back up before you change</h2>
+<p><code>reg.exe</code> is built into Windows and works fine from PowerShell.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">reg export 'HKCU\Software\CBCSLab' "$env:TEMP\cbcslab-backup.reg" /y
+# restore later with:
+reg import "$env:TEMP\cbcslab-backup.reg"</code></pre></div>
+<div class="callout warn"><span class="ct">Golden rule</span>Before any change under <code>HKLM:</code>: export the key, test on a VM, and use <code>-WhatIf</code>. Note that <code>reg</code> paths use <code>HKCU\…</code> with no colon.</div>
+
+<h2 id="startup">Common admin keys</h2>
+<div class="table-wrap"><table>
+<tr><th>Key</th><th>Holds</th></tr>
+<tr><td><code>HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion</code></td><td>Windows version and build</td></tr>
+<tr><td><code>HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall</code></td><td>Installed programs</td></tr>
+<tr><td><code>HKLM:\…\CurrentVersion\Run</code> / <code>HKCU:\…\CurrentVersion\Run</code></td><td>Programs started at log-on</td></tr>
+<tr><td><code>HKLM:\SYSTEM\CurrentControlSet\Services</code></td><td>Every service's settings</td></tr>
+<tr><td><code>HKLM:\SOFTWARE\Policies</code></td><td>Settings pushed by Group Policy</td></tr>
+</table></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> What starts at log-on?</h3>
+<p>A laptop takes five minutes to become usable after log-on. List every program that auto-starts from the two <code>Run</code> keys:</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run',
+'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' | ForEach-Object {
+    $props = Get-ItemProperty -Path $_
+    foreach ($p in $props.PSObject.Properties | Where-Object Name -notlike 'PS*') {
+        [pscustomobject]@{ Hive = $_.Split(':')[0]; Name = $p.Name; Command = $p.Value }
+    }
+}</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Hive Name           Command
+---- ----           -------
+HKLM SecurityHealth %windir%\system32\SecurityHealthSystray.exe
+HKLM RtkAudUService "C:\Windows\System32\RtkAudUService64.exe" -background
+HKCU OneDrive       "C:\Users\you\AppData\Local\Microsoft\OneDrive\OneDrive.exe" /background
+HKCU Spotify        "C:\Users\you\AppData\Roaming\Spotify\Spotify.exe" /minimized</pre></div>
+<p><code>Get-ItemProperty</code> adds its own <code>PS*</code> properties (PSPath, PSChildName…), so the filter removes them.</p>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Print your Windows <code>CurrentBuild</code> number.</li>
+  <li>Create <code>HKCU:\Software\CBCSLab</code> with a String value <code>Owner</code> = your name.</li>
+  <li>Change it, read it back, then delete the whole key.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-ItemPropertyValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' CurrentBuild
+New-Item HKCU:\Software\CBCSLab -Force | Out-Null
+New-ItemProperty HKCU:\Software\CBCSLab -Name Owner -Value 'Aarav' -PropertyType String -Force
+Set-ItemProperty HKCU:\Software\CBCSLab -Name Owner -Value 'Priya'
+Get-ItemPropertyValue HKCU:\Software\CBCSLab -Name Owner        # Priya
+Remove-Item HKCU:\Software\CBCSLab -Recurse</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li>Drives: <code>HKLM:</code> (machine, admin) and <code>HKCU:</code> (you).</li>
+  <li>Keys: <code>New-Item</code>/<code>Remove-Item</code>. Values: <code>*-ItemProperty</code>.</li>
+  <li><code>-PropertyType</code>: String, DWord, QWord, MultiString, ExpandString, Binary.</li>
+  <li>Back up with <code>reg export</code>, practise under <code>HKCU:\Software\CBCSLab</code>.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>Which cmdlet creates a registry key, and which creates a value?</strong> <code>New-Item</code> creates a key, because a key is a container like a folder. <code>New-ItemProperty</code> creates a value (name, data and type) inside an existing key.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

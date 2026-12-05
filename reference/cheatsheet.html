@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cheat sheet</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="cheatsheet">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Reference / Cheat sheet</div>
+<h1>Cheat sheet</h1>
+<p class="lead">All 20 topics of Unit 6 on one page, as syntax and meaning, for quick revision.</p>
+<div class="meta-row"><span class="pill">Reference</span><span class="pill grey">20 topics</span><span class="pill grey">Printable</span></div>
+
+<div class="prereq"><span class="ct">Full notes:</span><a href="../index.html#topics">All topics</a><a href="datasets.html">Practice files</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>Automation = <strong>objects</strong> + <strong>validated functions</strong> + <strong>config files</strong> + <strong>logs</strong> + <strong>-WhatIf</strong> + <strong>exit codes</strong>, run <strong>later</strong> (tasks) or <strong>elsewhere</strong> (remoting).</p></div>
+<div class="callout tip"><span class="ct">Print it</span>Press <kbd>Ctrl</kbd>+<kbd>P</kbd> (<kbd>Cmd</kbd>+<kbd>P</kbd> on a Mac). The menu and buttons are hidden on paper.</div>
+
+<h2 id="pre">Before you start · P1–P6</h2>
+<div class="table-wrap"><table>
+<tr><th>Syntax</th><th>Meaning</th></tr>
+<tr><td><code>#Requires -RunAsAdministrator</code></td><td>Script refuses to run unless elevated.</td></tr>
+<tr><td><code>-WhatIf</code> / <code>-Confirm</code></td><td>Preview a change / ask before it.</td></tr>
+<tr><td><code>[pscustomobject]@{ A = 1 }</code></td><td>Build your own object (row).</td></tr>
+<tr><td><code>@{ n = 'X'; e = { $_.Y * 2 } }</code></td><td>Calculated property in <code>Select-Object</code>.</td></tr>
+<tr><td><code>'{0:N1} GB' -f $x</code></td><td>Format a number / text template.</td></tr>
+<tr><td><code>@" ... "@</code></td><td>Multi-line here-string.</td></tr>
+<tr><td><code>$p = @{ Path = 'x' }; Cmd @p</code></td><td>Splatting.</td></tr>
+<tr><td><code>Get-Credential</code>, <code>Read-Host -AsSecureString</code></td><td>Ask for credentials / a password safely.</td></tr>
+<tr><td><code>Test-Connection</code>, <code>Test-NetConnection -Port 5985</code></td><td>Is it alive? / Is the port open?</td></tr>
+<tr><td><code>CN=…,OU=…,DC=cbcs,DC=local</code></td><td>Distinguished name (AD address).</td></tr>
+</table></div>
+
+<h2 id="tools">Modules &amp; advanced functions · 01–02</h2>
+<div class="table-wrap"><table>
+<tr><th>Syntax</th><th>Meaning</th></tr>
+<tr><td><code>Get-Module [-ListAvailable]</code></td><td>Loaded / installed modules.</td></tr>
+<tr><td><code>Import-Module ./X -Force</code></td><td>Load (or reload) a module.</td></tr>
+<tr><td><code>Find-Module</code> / <code>Install-Module X -Scope CurrentUser</code></td><td>Search / install from PSGallery.</td></tr>
+<tr><td><code>X/X.psm1</code> + <code>Export-ModuleMember</code></td><td>Script module; choose public functions.</td></tr>
+<tr><td><code>New-ModuleManifest</code></td><td>Create <code>.psd1</code> (version, author, exports).</td></tr>
+<tr><td><code>$env:PSModulePath</code></td><td>Folders searched for modules.</td></tr>
+<tr><td><code>[CmdletBinding(SupportsShouldProcess)]</code></td><td>Advanced function with <code>-WhatIf</code>/<code>-Confirm</code>.</td></tr>
+<tr><td><code>if ($PSCmdlet.ShouldProcess(target, action))</code></td><td>Guard the risky part.</td></tr>
+<tr><td><code>[ValidateSet()]</code>, <code>Range</code>, <code>Length</code>, <code>Pattern</code>, <code>Script</code>, <code>NotNullOrEmpty</code>, <code>Count</code></td><td>Input checks before the body runs.</td></tr>
+<tr><td><code>ValueFromPipeline[ByPropertyName]</code> + <code>process {}</code></td><td>Pipeline input.</td></tr>
+<tr><td><code>Write-Verbose</code></td><td>Message shown only with <code>-Verbose</code>.</td></tr>
+</table></div>
+
+<h2 id="data">Files, CSV, JSON, XML · 03–06</h2>
+<div class="table-wrap"><table>
+<tr><th>Syntax</th><th>Meaning</th></tr>
+<tr><td><code>Join-Path</code>, <code>Split-Path</code>, <code>Test-Path</code>, <code>$PSScriptRoot</code></td><td>Safe paths.</td></tr>
+<tr><td><code>Get-Content f [-Raw | -Tail 5 | -TotalCount 5]</code></td><td>Read lines / whole file / last / first.</td></tr>
+<tr><td><code>Set-Content</code> / <code>Add-Content</code> / <code>Out-File</code></td><td>Replace / append / save console output.</td></tr>
+<tr><td><code>Select-String -Path *.log -Pattern 'ERROR'</code></td><td>Search inside files.</td></tr>
+<tr><td><code>Compress-Archive</code> / <code>Expand-Archive</code></td><td>Zip / unzip.</td></tr>
+<tr><td><code>Import-Csv</code> / <code>Export-Csv [-Append]</code></td><td>CSV ↔ objects (values are text!). 5.1: add <code>-NoTypeInformation</code>.</td></tr>
+<tr><td><code>-Delimiter ';'</code>, <code>-Header a, b</code>, <code>ConvertFrom-Csv</code></td><td>Odd CSV files.</td></tr>
+<tr><td><code>Get-Content f -Raw | ConvertFrom-Json</code></td><td>JSON → object.</td></tr>
+<tr><td><code>ConvertTo-Json -Depth 10 | Set-Content f</code></td><td>Object → JSON (mind the depth).</td></tr>
+<tr><td><code>Invoke-RestMethod url</code></td><td>Web API JSON → objects.</td></tr>
+<tr><td><code>[xml]$x = Get-Content f -Raw</code></td><td>Load XML; read with dots.</td></tr>
+<tr><td><code>$x.SelectNodes("//App[@Name='Chrome']")</code></td><td>XPath search.</td></tr>
+<tr><td><code>.SetAttribute()</code>, <code>.CreateElement()</code>, <code>.AppendChild()</code>, <code>.Save(fullPath)</code></td><td>Edit and save XML.</td></tr>
+<tr><td><code>Export-Clixml</code> / <code>Import-Clixml</code></td><td>Save / load any objects exactly.</td></tr>
+<tr><td><code>[version]'10.0' -gt [version]'9.0'</code></td><td>Compare versions correctly.</td></tr>
+</table></div>
+
+<h2 id="user">Menus, prompts, GUI · 07–08</h2>
+<div class="table-wrap"><table>
+<tr><th>Syntax</th><th>Meaning</th></tr>
+<tr><td><code>do { $a = Read-Host } until ($a -match '^E\d{4}$')</code></td><td>Ask until valid.</td></tr>
+<tr><td><code>(Read-Host 'n') -as [int]</code></td><td>Safe number conversion (<code>$null</code> if not a number).</td></tr>
+<tr><td><code>$Host.UI.PromptForChoice(title, msg, ('&amp;Yes','&amp;No'), 1)</code></td><td>Yes/No; returns index; default No.</td></tr>
+<tr><td><code>&amp; $menu[$pick].Action</code></td><td>Run a stored script block.</td></tr>
+<tr><td><code>Out-GridView -PassThru</code></td><td>Pick rows in a window (Windows).</td></tr>
+<tr><td><code>Write-Progress -Activity a -PercentComplete n</code></td><td>Progress bar.</td></tr>
+<tr><td><code>Add-Type -AssemblyName System.Windows.Forms, System.Drawing</code></td><td>Load WinForms.</td></tr>
+<tr><td><code>[System.Windows.Forms.MessageBox]::Show(text, title, 'YesNo', 'Question')</code></td><td>Message box.</td></tr>
+<tr><td><code>$btn.Add_Click({ … })</code>, <code>$form.Controls.Add()</code>, <code>[void]$form.ShowDialog()</code></td><td>Events, add control, show window.</td></tr>
+</table></div>
+
+<h2 id="system">Processes, services, registry, monitoring, logs · 09–13</h2>
+<div class="table-wrap"><table>
+<tr><th>Syntax</th><th>Meaning</th></tr>
+<tr><td><code>Get-Process | Sort-Object WorkingSet64 -Desc | Select -First 5</code></td><td>Top memory users.</td></tr>
+<tr><td><code>Start-Process x -Wait -PassThru</code> / <code>Stop-Process -Id n</code></td><td>Start and wait / stop by PID.</td></tr>
+<tr><td><code>Get-Service</code>, <code>Start/Stop/Restart-Service</code></td><td>Service status / control (admin).</td></tr>
+<tr><td><code>Set-Service x -StartupType Automatic</code></td><td>Change boot behaviour.</td></tr>
+<tr><td><code>Get-ItemProperty HKLM:\…</code> / <code>Get-ItemPropertyValue</code></td><td>Read registry values.</td></tr>
+<tr><td><code>New-Item</code> (key) / <code>New-ItemProperty -PropertyType DWord</code> (value)</td><td>Create registry key / value.</td></tr>
+<tr><td><code>Set-ItemProperty</code>, <code>Remove-ItemProperty</code>, <code>reg export</code></td><td>Change / delete / back up.</td></tr>
+<tr><td><code>Get-CimInstance Win32_OperatingSystem | Win32_LogicalDisk -Filter 'DriveType=3'</code></td><td>OS, memory (KB), disks (bytes).</td></tr>
+<tr><td><code>Get-Counter '\Processor(_Total)\% Processor Time'</code></td><td>Live CPU %.</td></tr>
+<tr><td><code>ConvertTo-Html -Fragment / -Head $css</code></td><td>HTML report.</td></tr>
+<tr><td><code>Get-WinEvent -FilterHashtable @{ LogName='System'; Level=2; StartTime=… }</code></td><td>Fast event-log query.</td></tr>
+<tr><td><code>$line -match '(?&lt;Level&gt;\w+)'</code> → <code>$Matches.Level</code></td><td>Parse text logs.</td></tr>
+<tr><td><code>Start-Transcript</code> / <code>Stop-Transcript</code></td><td>Record a whole session.</td></tr>
+</table></div>
+
+<h2 id="later">Jobs, scheduled tasks, remoting · 14–16</h2>
+<div class="table-wrap"><table>
+<tr><th>Syntax</th><th>Meaning</th></tr>
+<tr><td><code>Start-Job { }</code> → <code>Get-Job</code> → <code>Receive-Job -Wait -AutoRemoveJob</code></td><td>Background job lifecycle.</td></tr>
+<tr><td><code>$using:var</code> / <code>-ArgumentList</code></td><td>Pass values into jobs, parallel and remote blocks.</td></tr>
+<tr><td><code>ForEach-Object -Parallel { } -ThrottleLimit 10</code></td><td>Parallel loop (PS 7).</td></tr>
+<tr><td><code>New-ScheduledTaskAction / Trigger / Principal / SettingsSet</code></td><td>Task parts.</td></tr>
+<tr><td><code>Register-ScheduledTask @task</code>, <code>Start-ScheduledTask</code></td><td>Create / run now.</td></tr>
+<tr><td><code>Get-ScheduledTaskInfo</code> (<code>LastTaskResult</code> 0 = OK)</td><td>Did it work?</td></tr>
+<tr><td><code>Unregister-ScheduledTask -Confirm:$false</code></td><td>Delete a task.</td></tr>
+<tr><td><code>Enable-PSRemoting -Force</code>, <code>Test-WSMan</code></td><td>Turn on / test WinRM (5985).</td></tr>
+<tr><td><code>Enter-PSSession pc</code> / <code>Exit-PSSession</code></td><td>Interactive remote prompt.</td></tr>
+<tr><td><code>Invoke-Command -ComputerName a, b { … }</code></td><td>Run on many machines in parallel.</td></tr>
+<tr><td><code>New-PSSession</code>, <code>Copy-Item -ToSession $s</code></td><td>Reusable session; copy files over it.</td></tr>
+<tr><td><code>TrustedHosts</code>, <code>-Credential</code>, <code>-HostName</code> (SSH)</td><td>Workgroup, other account, SSH remoting.</td></tr>
+</table></div>
+
+<h2 id="users">Users &amp; Active Directory · 17–18</h2>
+<div class="table-wrap"><table>
+<tr><th>Syntax</th><th>Meaning</th></tr>
+<tr><td><code>New-LocalUser -Name x -Password $sec</code></td><td>Create local user.</td></tr>
+<tr><td><code>Disable-LocalUser</code>, <code>Set-LocalUser</code>, <code>Remove-LocalUser</code></td><td>Lifecycle.</td></tr>
+<tr><td><code>New-LocalGroup</code>, <code>Add-LocalGroupMember -Group g -Member u</code></td><td>Groups.</td></tr>
+<tr><td><code>Get-ADUser -Filter "Department -eq 'IT'" -Properties Department</code></td><td>Find AD users (ask for extra props).</td></tr>
+<tr><td><code>New-ADUser @user</code> (Path, AccountPassword, Enabled, ChangePasswordAtLogon)</td><td>Create AD user.</td></tr>
+<tr><td><code>Unlock-ADAccount</code>, <code>Set-ADAccountPassword -Reset</code>, <code>Disable-ADAccount</code></td><td>Help-desk jobs.</td></tr>
+<tr><td><code>Move-ADObject -TargetPath 'OU=…'</code></td><td>Move to another OU.</td></tr>
+<tr><td><code>Add-ADGroupMember</code>, <code>Get-ADGroupMember</code></td><td>AD groups.</td></tr>
+<tr><td><code>Search-ADAccount -LockedOut | -AccountInactive -TimeSpan 90.00:00:00</code></td><td>Find problems.</td></tr>
+</table></div>
+
+<h2 id="auto">Automation &amp; deployment · 19–20</h2>
+<div class="table-wrap"><table>
+<tr><th>Syntax / idea</th><th>Meaning</th></tr>
+<tr><td>param → config → log → work → report → exit</td><td>Script skeleton.</td></tr>
+<tr><td><code>$ErrorActionPreference = 'Stop'</code></td><td>Every error is catchable.</td></tr>
+<tr><td><code>try { } catch { }</code> inside the loop</td><td>One bad item doesn't stop the rest.</td></tr>
+<tr><td><code>exit 1</code> / <code>$LASTEXITCODE</code></td><td>Tell the scheduler about failure.</td></tr>
+<tr><td>Idempotent: check → change</td><td>Safe to run again.</td></tr>
+<tr><td><code>-WhatIf:$false</code> on log writes</td><td>Keep logging during previews.</td></tr>
+<tr><td><code>msiexec /i x.msi /qn /norestart</code>, <code>winget install --silent</code></td><td>Silent installs (0 / 3010 OK).</td></tr>
+<tr><td><code>robocopy src dst /MIR /R:2 /W:5</code></td><td>Mirror copy (exit &lt; 8 = OK).</td></tr>
+<tr><td><code>Get-FileHash</code> + <code>Compare-Object</code></td><td>Verify a copy.</td></tr>
+<tr><td>Check → backup → copy → verify → rollback, in waves</td><td>Deployment steps.</td></tr>
+</table></div>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li>Preview with <code>-WhatIf</code>, practise on a VM, prefix lab objects with <code>lab</code>.</li>
+  <li>Settings in JSON, actions in logs, result in the exit code.</li>
+  <li>Full paths in scheduled scripts; <code>$using:</code> for jobs and remote blocks.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>Name four features that make a PowerShell script production-ready.</strong> Validated parameters, <code>-WhatIf</code> support through <code>SupportsShouldProcess</code>, logging of every action, and error handling that keeps going per item but returns a non-zero exit code on failure. Being idempotent is a fifth.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

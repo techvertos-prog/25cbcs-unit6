@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P3 · Building objects &amp; splatting</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="p3">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Before you start / P3</div>
+<h1>Building objects &amp; splatting</h1>
+<p class="lead">Admin scripts collect facts and report them. These five tools turn facts into neat tables, files and messages, and every Unit 6 lab uses them.</p>
+<div class="meta-row"><span class="pill">Before you start P3</span><span class="pill grey">~30 min</span><span class="pill grey">Any OS</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="p1-unit5-recap.html">P1 Unit 5 in 10 minutes</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>Don't print loose text. Build <strong>objects</strong> with <code>[pscustomobject]</code>. Objects can be sorted, filtered and saved to CSV, JSON or HTML for free.</p></div>
+
+<div class="tiles">
+  <div class="tile"><b>1 · [pscustomobject]</b><p>Make your own row.</p></div>
+  <div class="tile"><b>2 · Calculated property</b><p>Add a column on the fly.</p></div>
+  <div class="tile"><b>3 · -f operator</b><p>Format numbers and text.</p></div>
+  <div class="tile"><b>4 · Here-string</b><p>Multi-line text blocks.</p></div>
+  <div class="tile"><b>5 · Splatting</b><p>Pass many parameters neatly.</p></div>
+</div>
+
+<h2 id="pscustomobject">1 · Make your own object</h2>
+<p>Write a hashtable and put <code>[pscustomobject]</code> in front of it. Each key becomes a property.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$server = [pscustomobject]@{ Name = 'web01'; Role = 'Web'; CPU = 23.456 }
+$server
+$server.Role</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Name  Role    CPU
+----  ----    ---
+web01 Web  23.456
+
+Web</pre></div>
+
+<h3 id="collect">Collect many in a loop</h3>
+<p>Output one object per pass. Assigning the <code>foreach</code> to a variable gathers them all into an array.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$results = foreach ($n in 'web01', 'db01', 'app01') {
+    [pscustomobject]@{ Server = $n; Length = $n.Length; Checked = '10:30' }
+}
+$results</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Server Length Checked
+------ ------ -------
+web01       5 10:30
+db01        4 10:30
+app01       5 10:30</pre></div>
+<div class="callout tip"><span class="ct">Why this matters</span><code>$results | Export-Csv report.csv</code> now gives a perfect spreadsheet. Loose <code>Write-Host</code> text cannot do that.</div>
+
+<h2 id="calc">2 · Calculated properties</h2>
+<p>Inside <code>Select-Object</code>, a hashtable with <code>Name</code> and <code>Expression</code> creates a new column.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-ChildItem datasets -File |
+    Select-Object Name,
+        @{ Name = 'SizeKB'; Expression = { [math]::Round($_.Length / 1KB, 2) } }</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Name          SizeKB
+----          ------
+app.log         1.09
+deploy.json     0.16
+inventory.xml   0.78
+leavers.txt     0.02
+monitor.json    0.26
+new_users.csv   0.34
+servers.csv     0.18</pre></div>
+<p>Short form: <code>@{ n = 'SizeKB'; e = { ... } }</code>. Inside the braces, <code>$_</code> is the current item.</p>
+
+<h2 id="format">3 · The -f format operator</h2>
+<p>A template on the left, values on the right. <code>{0}</code> is the first value, <code>{1}</code> the second.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">'{0} has {1} users' -f 'IT', 2
+'{0:N1} GB free'   -f 123.456
+'{0:P0} used'      -f 0.82
+'[{0,-8}] [{1,5}]' -f 'web01', 42
+'{0:yyyy-MM-dd}'   -f (Get-Date '2026-12-05')</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>IT has 2 users
+123.5 GB free
+82% used
+[web01   ] [   42]
+2026-12-05</pre></div>
+<div class="table-wrap"><table>
+<tr><th>Code</th><th>Means</th></tr>
+<tr><td><code>{0:N1}</code></td><td>Number, 1 decimal place</td></tr>
+<tr><td><code>{0:P0}</code></td><td>Percent, 0 decimals</td></tr>
+<tr><td><code>{0,-8}</code> / <code>{0,5}</code></td><td>Pad to 8 wide, left-aligned / 5 wide, right-aligned</td></tr>
+<tr><td><code>{0:yyyy-MM-dd}</code></td><td>Date pattern</td></tr>
+</table></div>
+
+<h2 id="herestring">4 · Here-strings</h2>
+<p>Text between <code>@"</code> and <code>"@</code> can span many lines. Variables still expand. Great for e-mails, HTML and report headers.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$name = 'Sneha'
+$body = @"
+Hello $name,
+Your account is ready.
+"@
+$body</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Hello Sneha,
+Your account is ready.</pre></div>
+<div class="callout warn"><span class="ct">Watch out</span>The closing <code>"@</code> must be at the very <strong>start</strong> of its own line, with no spaces before it.</div>
+
+<h2 id="splat">5 · Splatting</h2>
+<p>Long commands become hard to read. Put the parameters in a hashtable, then pass it with <strong><code>@</code></strong> instead of <code>$</code>.</p>
+<div class="code"><div class="code-head">powershell · without splatting</div><pre><code class="language-powershell">Get-ChildItem -Path datasets -Filter *.csv -File</code></pre></div>
+<div class="code"><div class="code-head">powershell · with splatting</div><pre><code class="language-powershell">$params = @{
+    Path   = 'datasets'
+    Filter = '*.csv'
+    File   = $true          # a switch is $true
+}
+Get-ChildItem @params | Select-Object -ExpandProperty Name</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>new_users.csv
+servers.csv</pre></div>
+<p>You will see splatting a lot with <code>New-ADUser</code>, <code>Send-MailMessage</code> and <code>Register-ScheduledTask</code>, which take ten or more parameters.</p>
+
+<h3 id="ordered">Bonus: keep keys in order</h3>
+<p>A normal hashtable may shuffle its keys. <code>[ordered]</code> keeps the order you typed.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">[ordered]@{ Zebra = 1; Apple = 2; Mango = 3 }</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Name                           Value
+----                           -----
+Zebra                          1
+Apple                          2
+Mango                          3</pre></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> A tidy server report</h3>
+<p>Your manager wants a spreadsheet of server names, roles, environments and IPs. Build objects, then export them.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$report = foreach ($s in Import-Csv datasets/servers.csv) {
+    [pscustomobject]@{
+        Server = $s.Name
+        Role   = $s.Role
+        Note   = '{0} ({1})' -f $s.Environment, $s.IP
+    }
+}
+$report | Export-Csv server-report.csv
+$report | Format-Table</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Server    Role        Note
+------    ----        ----
+localhost Lab         Test (127.0.0.1)
+web01     Web         Production (10.0.0.11)
+web02     Web         Production (10.0.0.12)
+db01      Database    Production (10.0.0.21)
+app01     Application Test (10.0.0.31)</pre></div>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Make a <code>[pscustomobject]</code> for yourself with Name, City and Year.</li>
+  <li>Print <code>3.14159</code> with 2 decimals using <code>-f</code>.</li>
+  <li>Splat <code>@{ Path = 'datasets'; Filter = '*.json' }</code> into <code>Get-ChildItem</code>.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">[pscustomobject]@{ Name = 'Aarav'; City = 'Pune'; Year = 2 }
+'{0:N2}' -f 3.14159                          # 3.14
+$p = @{ Path = 'datasets'; Filter = '*.json' }
+Get-ChildItem @p                             # deploy.json, monitor.json</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li><code>[pscustomobject]@{ }</code> = your own row with named columns.</li>
+  <li><code>@{ n = 'X'; e = { ... } }</code> adds a column in <code>Select-Object</code>.</li>
+  <li><code>'{0:N1}' -f $x</code> formats numbers; <code>@" "@</code> holds many lines.</li>
+  <li>Splatting: build <code>$params</code>, pass <code>@params</code>.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>What is splatting and why use it?</strong> Splatting passes a hashtable of parameter names and values to a command using <code>@name</code>. It keeps long commands readable, and the same set of parameters can be reused or built up step by step.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+Name,Role,Environment,IP
+localhost,Lab,Test,127.0.0.1
+web01,Web,Production,10.0.0.11
+web02,Web,Production,10.0.0.12
+db01,Database,Production,10.0.0.21
+app01,Application,Test,10.0.0.31

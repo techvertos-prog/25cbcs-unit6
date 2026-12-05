@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P2 · Lab setup, admin rights &amp; safety</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="p2">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Before you start / P2</div>
+<h1>Lab setup, admin rights &amp; safety</h1>
+<p class="lead">Unit 6 changes real system settings. Set up a safe practice machine, learn when you need administrator rights, and learn to preview a change before you make it.</p>
+<div class="meta-row"><span class="pill">Before you start P2</span><span class="pill grey">~25 min</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="p1-unit5-recap.html">P1 Unit 5 in 10 minutes</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>Practise on a <strong>machine you can break</strong> (a VM or lab PC), run as <strong>admin only when needed</strong>, and add <strong><code>-WhatIf</code></strong> before anything that changes the system.</p></div>
+
+<h2 id="need">What you need</h2>
+<div class="tiles">
+  <div class="tile"><b>Windows 10/11</b><p>A lab PC or a virtual machine where you are an administrator.</p></div>
+  <div class="tile"><b>PowerShell 7</b><p><code>pwsh</code>. Windows PowerShell 5.1 is already there too.</p></div>
+  <div class="tile"><b>VS Code</b><p>With the PowerShell extension, for writing scripts and GUIs.</p></div>
+  <div class="tile"><b>Optional: Windows Server VM</b><p>Only for Active Directory (topic 18). The evaluation edition is free for 180 days.</p></div>
+</div>
+<div class="callout tip"><span class="ct">Use a VM</span>Hyper-V (built into Windows Pro) or VirtualBox. Take a <strong>snapshot</strong> before each lab. If something goes wrong, roll back in seconds.</div>
+
+<h2 id="where">Which topics work where</h2>
+<p>Files, data and functions work everywhere. Anything that touches Windows itself needs Windows.</p>
+<div class="table-wrap"><table>
+<tr><th>Topic</th><th>Windows</th><th>Linux / macOS</th></tr>
+<tr><td>01–07 Modules, functions, files, CSV, JSON, XML, menus</td><td>✔</td><td>✔</td></tr>
+<tr><td>08 GUI (Windows Forms)</td><td>✔</td><td>✘</td></tr>
+<tr><td>09 Processes</td><td>✔</td><td>✔</td></tr>
+<tr><td>10 Services, 11 Registry, 12 CIM monitoring</td><td>✔</td><td>✘ (uses <code>systemctl</code>, files instead)</td></tr>
+<tr><td>13 Logs: own log files / Windows event logs</td><td>✔ / ✔</td><td>✔ / ✘</td></tr>
+<tr><td>14 Background jobs</td><td>✔</td><td>✔</td></tr>
+<tr><td>15 Scheduled tasks</td><td>✔</td><td>✘ (uses <code>cron</code>)</td></tr>
+<tr><td>16 Remoting</td><td>✔ WinRM or SSH</td><td>✔ SSH only</td></tr>
+<tr><td>17 Local users, 18 Active Directory</td><td>✔</td><td>✘</td></tr>
+<tr><td>19–20 Automation &amp; deployment</td><td>✔</td><td>✔ (the labs simulate servers as folders)</td></tr>
+</table></div>
+<p>Pages that need Windows carry a <span class="pill grey">Windows</span> pill.</p>
+
+<h2 id="admin">Administrator rights</h2>
+<p>Reading information is usually fine as a normal user. <strong>Changing</strong> the system (stop a service, create a user, write to <code>HKLM</code>) needs an elevated window.</p>
+<div class="table-wrap"><table>
+<tr><th>Needs admin</th><th>Normal user is fine</th></tr>
+<tr><td>Start/stop services, create users, edit <code>HKLM:</code>, register tasks that run as SYSTEM, enable remoting</td><td>Read processes/services, files in your folders, <code>HKCU:</code>, CSV/JSON/XML, your own jobs</td></tr>
+</table></div>
+<h3 id="open-admin">Open an admin window</h3>
+<ol class="steps">
+  <li>Press <kbd>Win</kbd>, type <code>pwsh</code>.</li>
+  <li>Right-click <strong>PowerShell 7</strong> → <strong>Run as administrator</strong>. Click <strong>Yes</strong>.</li>
+  <li>The title bar now starts with <strong>Administrator:</strong>.</li>
+</ol>
+<h3 id="check-admin">Check from a script</h3>
+<div class="code"><div class="code-head">powershell · Windows</div><pre><code class="language-powershell">$me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+$me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)</code></pre></div>
+<div class="output"><div class="out-head">output · in an admin window</div><pre>True</pre></div>
+<p>Or let PowerShell refuse to run the script without admin. Put this as the <strong>first line</strong>:</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">#Requires -RunAsAdministrator</code></pre></div>
+<div class="output"><div class="out-head">output · run from a normal window</div><pre>The script 'fix-spooler.ps1' cannot be run because it contains a "#Requires" statement
+for running as Administrator. ...</pre></div>
+
+<h2 id="safety">Look before you leap: -WhatIf and -Confirm</h2>
+<p>Most cmdlets that change things accept two safety switches.</p>
+<div class="table-wrap"><table>
+<tr><th>Switch</th><th>What it does</th></tr>
+<tr><td><code>-WhatIf</code></td><td>Says what <em>would</em> happen. Changes nothing.</td></tr>
+<tr><td><code>-Confirm</code></td><td>Asks yes/no before each change.</td></tr>
+</table></div>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Remove-Item datasets/*.txt -WhatIf</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>What if: Performing the operation "Remove File" on target "/home/you/unit6/datasets/leavers.txt".</pre></div>
+<div class="code"><div class="code-head">powershell · Windows</div><pre><code class="language-powershell">Stop-Service -Name Spooler -WhatIf</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>What if: Performing the operation "Stop-Service" on target "Print Spooler (Spooler)".</pre></div>
+<div class="callout tip"><span class="ct">Habit</span>Run a destructive line once with <code>-WhatIf</code>, read the output, then press <kbd>↑</kbd>, delete <code>-WhatIf</code> and run it for real. In topic 02 your own functions get <code>-WhatIf</code> too.</div>
+
+<h2 id="rules">Lab safety rules</h2>
+<ul class="check">
+  <li>Never practise on a work or college server.</li>
+  <li>Name every test object with a <strong><code>lab</code></strong> prefix: user <code>labuser1</code>, task <code>Lab-HealthCheck</code>.</li>
+  <li>Experiment in the registry only under <code>HKCU:\Software\CBCSLab</code>.</li>
+  <li>Never type a real password into a script file.</li>
+  <li>Clean up at the end of every lab (each lab has a clean-up task).</li>
+</ul>
+
+<h2 id="policy">Running scripts: quick reminder</h2>
+<div class="code"><div class="code-head">powershell · Windows, once</div><pre><code class="language-powershell">Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
+Unblock-File .\downloaded-script.ps1     # only for scripts you trust</code></pre></div>
+<p>Files downloaded from the internet are marked as "from the web". <code>Unblock-File</code> removes that mark so <code>RemoteSigned</code> allows them.</p>
+
+<h2 id="folder">Your working folder</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Set-Location path\to\unit6      # your own path
+Get-ChildItem datasets -Name</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>app.log
+deploy.json
+inventory.xml
+leavers.txt
+monitor.json
+new_users.csv
+release
+servers.csv</pre></div>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li>VM + snapshot = safe practice.</li>
+  <li>Change the system → admin window. Read only → normal window.</li>
+  <li><code>-WhatIf</code> previews, <code>-Confirm</code> asks first.</li>
+  <li><code>#Requires -RunAsAdministrator</code> stops a script early if it is not elevated.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>What is the difference between <code>-WhatIf</code> and <code>-Confirm</code>?</strong> <code>-WhatIf</code> only reports what would happen and changes nothing. <code>-Confirm</code> makes the change, but asks for a yes/no first.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

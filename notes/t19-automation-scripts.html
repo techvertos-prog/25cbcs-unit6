@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>19 · Writing automation scripts</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t19">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 19</div>
+<h1>Writing automation scripts</h1>
+<p class="lead">A script you run once by hand can be rough. A script that runs every night with nobody watching must be <strong>safe, repeatable, logged and honest about failure</strong>. This page puts topics 01–18 together into one template.</p>
+<div class="meta-row"><span class="pill">Topic 19</span><span class="pill grey">~45 min</span><span class="pill grey">Any OS</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="t02-advanced-functions.html">02 Advanced functions</a><a href="t05-json.html">05 JSON config</a><a href="t13-logs.html">13 Logs</a><a href="t15-scheduled-tasks.html">15 Scheduled tasks</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>Automate the <strong>boring, frequent, error-prone</strong> jobs. Build every script on the same skeleton: <strong>parameters → config → log → do the work safely → report → exit code</strong>.</p></div>
+
+<h2 id="what">What is worth automating?</h2>
+<div class="tiles">
+  <div class="tile"><b>User management</b><p>Joiners, leavers, password resets, group changes.</p></div>
+  <div class="tile"><b>Logs</b><p>Collect, analyse, rotate, alert on errors.</p></div>
+  <div class="tile"><b>Monitoring</b><p>Disk, memory, services, uptime, certificates.</p></div>
+  <div class="tile"><b>Deployment</b><p>Copy releases, install software, update configs (topic 20).</p></div>
+  <div class="tile"><b>Clean-up</b><p>Old files, temp folders, stale accounts.</p></div>
+  <div class="tile"><b>Reports</b><p>Daily inventory, licence counts, CSV/HTML for managers.</p></div>
+</div>
+<p>Rule of thumb: if you do it <strong>more than twice</strong>, or a mistake would be costly, script it.</p>
+
+<h2 id="qualities">Six qualities of a good automation script</h2>
+<div class="table-wrap"><table>
+<tr><th>Quality</th><th>Means</th><th>How</th></tr>
+<tr><td>Parameterised</td><td>No values hard-coded</td><td><code>param()</code> + JSON config (05)</td></tr>
+<tr><td>Validated</td><td>Bad input rejected early</td><td><code>[Validate*]</code>, <code>#Requires</code> (02, P2)</td></tr>
+<tr><td>Safe</td><td>Preview before change</td><td><code>SupportsShouldProcess</code> → <code>-WhatIf</code> (02)</td></tr>
+<tr><td>Idempotent</td><td>Running twice = same result, no duplicates or errors</td><td>"Check, then change" (17)</td></tr>
+<tr><td>Logged</td><td>You can tell what happened at 3 AM</td><td><code>Write-Log</code>, transcript (13)</td></tr>
+<tr><td>Honest</td><td>Failures are visible to the scheduler</td><td><code>try/catch</code>, <code>exit 1</code></td></tr>
+</table></div>
+
+<h2 id="idempotent">Idempotent: check, then change</h2>
+<div class="code"><div class="code-head">powershell · not idempotent</div><pre><code class="language-powershell">New-Item -ItemType Directory C:\Reports         # 2nd run: error, already exists
+Add-Content C:\app\settings.ini 'Debug=false'   # 2nd run: duplicate line</code></pre></div>
+<div class="code"><div class="code-head">powershell · idempotent</div><pre><code class="language-powershell">New-Item -ItemType Directory C:\Reports -Force | Out-Null          # fine if it exists
+if (-not (Select-String -Path C:\app\settings.ini -Pattern '^Debug=' -Quiet)) {
+    Add-Content C:\app\settings.ini 'Debug=false'
+}</code></pre></div>
+
+<h2 id="exit">Exit codes: tell the scheduler</h2>
+<p>Task Scheduler and other tools only see the <strong>exit code</strong>. <code>0</code> = success; anything else = failure (shown as <code>LastTaskResult</code>, topic 15).</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">pwsh -NoProfile -Command "exit 3"
+$LASTEXITCODE</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>3</pre></div>
+
+<h2 id="template">The template</h2>
+<p>Copy this for every new automation script. Each block is a topic you've already learnt.</p>
+<div class="code"><div class="code-head">powershell · template.ps1</div><pre><code class="language-powershell">#Requires -Version 7.0
+&lt;#
+.SYNOPSIS
+    One line: what this script does.
+.EXAMPLE
+    ./template.ps1 -ConfigPath ./config.json -WhatIf
+#&gt;
+[CmdletBinding(SupportsShouldProcess)]
+param(
+    [ValidateScript({ Test-Path $_ })]
+    [string]$ConfigPath = (Join-Path $PSScriptRoot 'config.json'),
+
+    [string]$LogPath = (Join-Path $PSScriptRoot "logs/$(Get-Date -Format yyyyMMdd).log")
+)
+
+# ---------- 1. setup ----------
+$ErrorActionPreference = 'Stop'                  # every error is catchable
+$script:Failures = 0
+
+function Write-Log {
+    param([string]$Message, [ValidateSet('INFO','WARN','ERROR')][string]$Level = 'INFO')
+    $line = '{0:yyyy-MM-dd HH:mm:ss} [{1}] {2}' -f (Get-Date), $Level, $Message
+    New-Item -ItemType Directory -Path (Split-Path $LogPath) -Force -WhatIf:$false | Out-Null
+    Add-Content -Path $LogPath -Value $line -WhatIf:$false      # always log, even with -WhatIf
+    Write-Verbose $line
+}
+
+# ---------- 2. config ----------
+$cfg = Get-Content $ConfigPath -Raw | ConvertFrom-Json
+Write-Log "Started by $([Environment]::UserName); config $ConfigPath"
+
+# ---------- 3. work, one item at a time ----------
+foreach ($item in $cfg.Items) {
+    try {
+        if ($PSCmdlet.ShouldProcess($item, 'Process item')) {
+            # ... the real work for ONE item ...
+            Write-Log "OK     $item"
+        }
+    }
+    catch {
+        $script:Failures++
+        Write-Log "FAILED $item : $($_.Exception.Message)" -Level ERROR
+    }
+}
+
+# ---------- 4. finish ----------
+Write-Log "Finished with $script:Failures failure(s)"
+if ($script:Failures -gt 0) { exit 1 } else { exit 0 }</code></pre></div>
+<div class="callout warn"><span class="ct">Why -WhatIf:$false in Write-Log?</span><code>-WhatIf</code> flows down into every cmdlet the script calls, including <code>Add-Content</code>. Without <code>-WhatIf:$false</code>, a preview run would silently write no log at all.</div>
+<div class="callout tip"><span class="ct">One item fails, the rest continue</span>The <code>try/catch</code> is <strong>inside</strong> the loop, so one bad server or user doesn't stop the other 99. The failure count still decides the exit code.</div>
+
+<h2 id="notify">Report and notify</h2>
+<div class="table-wrap"><table>
+<tr><th>Way</th><th>How</th></tr>
+<tr><td>CSV for Excel</td><td><code>$results | Export-Csv report.csv</code></td></tr>
+<tr><td>HTML for people</td><td><code>$results | ConvertTo-Html | Set-Content report.html</code></td></tr>
+<tr><td>Event log for monitoring tools</td><td>topic 13</td></tr>
+<tr><td>Chat (Teams/Slack webhook)</td><td><code>Invoke-RestMethod -Uri $webhook -Method Post -Body (@{ text = $msg } | ConvertTo-Json) -ContentType 'application/json'</code></td></tr>
+<tr><td>E-mail</td><td>Your organisation's mail relay or API. <code>Send-MailMessage</code> still works but is marked obsolete.</td></tr>
+</table></div>
+
+<h2 id="checklist">Before you schedule it: checklist</h2>
+<ul class="check">
+  <li>Runs with <code>-WhatIf</code> and shows the right targets.</li>
+  <li>Runs twice in a row without errors or duplicates.</li>
+  <li>Uses only full paths or <code>$PSScriptRoot</code>.</li>
+  <li>No passwords inside the file.</li>
+  <li>Log file shows start, each item, end.</li>
+  <li>Exits 1 when something failed. Test by breaking one item on purpose.</li>
+  <li>Tested on a VM / test server first.</li>
+</ul>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> From 45 minutes to zero</h3>
+<p>Every morning an admin spent 45 minutes checking disks, services and failed log-ins on 12 servers, then writing an e-mail. Now one script built on this template runs at 07:00, does it for all servers in parallel, logs everything, writes an HTML report, posts a summary to the team chat, and exits 1 if any server needs attention. The admin reads the report over chai.</p>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Save the template, create <code>config.json</code> with <code>{ "Items": ["a", "b", "c"] }</code>, and run it with <code>-Verbose</code>.</li>
+  <li>Run with <code>-WhatIf</code>. What is logged?</li>
+  <li>Inside the <code>try</code>, add <code>if ($item -eq 'b') { throw 'demo failure' }</code>. Run it and check <code>$LASTEXITCODE</code>.</li>
+</ol>
+<details><summary>What you should see</summary>
+<div class="output"><div class="out-head">logs/20261205.log after step 3</div><pre>2026-12-05 11:40:02 [INFO] Started by you; config ./config.json
+2026-12-05 11:40:02 [INFO] OK     a
+2026-12-05 11:40:02 [ERROR] FAILED b : demo failure
+2026-12-05 11:40:02 [INFO] OK     c
+2026-12-05 11:40:02 [INFO] Finished with 1 failure(s)</pre></div>
+<p>Then <code>$LASTEXITCODE</code> is <code>1</code>. With <code>-WhatIf</code>, three "What if: … Process item" lines print, and the log gets only the Started and Finished lines.</p>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li>Automate what is frequent, boring or risky.</li>
+  <li>param + config + log + safe work + report + exit code.</li>
+  <li>Idempotent: check first, then change.</li>
+  <li><code>try/catch</code> inside the loop; <code>exit 1</code> on any failure.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>What does "idempotent" mean for an automation script?</strong> Running it once or many times leaves the system in the same final state, with no duplicates and no errors on the second run. It checks the current state first and changes only what is different.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

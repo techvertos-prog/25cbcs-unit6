@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab 7 · Jobs &amp; a scheduled task</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="lab07">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Labs / Lab 7</div>
+<h1>Lab 7: Jobs &amp; a scheduled task</h1>
+<p class="lead">Make a slow server check fast with background jobs, turn it into a script fit for scheduling, then register it and your Lab 5 health check as scheduled tasks.</p>
+<div class="meta-row"><span class="pill">Lab 7</span><span class="pill grey">Advanced</span><span class="pill grey">~75 min</span><span class="pill grey">Tasks 1–4 any OS · 5–6 Windows admin</span></div>
+
+<div class="prereq"><span class="ct">Topics used:</span><a href="../notes/t14-jobs.html">14 Jobs</a><a href="../notes/t15-scheduled-tasks.html">15 Scheduled tasks</a><a href="../notes/t19-automation-scripts.html">19 Automation scripts</a><a href="lab05-health-check.html">Lab 5</a></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> The check nobody remembers to run</h3>
+<p>The server check takes too long, so people skip it. Make it fast (parallel), then make it automatic (scheduled), so it runs whether anyone remembers or not.</p>
+</div>
+
+<h2 id="aim">Aim</h2>
+<ul class="check">
+  <li>Measure a sequential loop, then speed it up with <code>Start-Job</code> and <code>ForEach-Object -Parallel</code>.</li>
+  <li>Write a schedulable script: full paths, CSV output, exit code.</li>
+  <li>Register, test, inspect and remove scheduled tasks.</li>
+</ul>
+
+<h2 id="plan">Plan</h2>
+<ul class="flow">
+  <li><span>Sequential (slow)</span></li>
+  <li><span>Start-Job</span></li>
+  <li><span>-Parallel</span></li>
+  <li><span>check-servers.ps1</span></li>
+  <li><span>Register tasks</span></li>
+  <li class="here"><span>Verify + clean up</span></li>
+</ul>
+
+<h2 id="tasks">Tasks</h2>
+
+<div class="task">
+<span class="task-tag">Task 1</span>
+<h3 id="t1">The slow way, timed</h3>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">$servers = Import-Csv datasets/servers.csv
+$sw = [Diagnostics.Stopwatch]::StartNew()
+$seq = foreach ($s in $servers) {
+    [pscustomobject]@{ Server = $s.Name; Online = Test-Connection $s.IP -Count 2 -Quiet -TimeoutSeconds 1 }
+}
+$seq
+'Sequential: {0:N1} s' -f $sw.Elapsed.TotalSeconds</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Server    Online
+------    ------
+localhost   True
+web01      False
+web02      False
+db01       False
+app01      False
+
+Sequential: 13.1 s</pre></div>
+<p>Each offline server waits for its time-outs, one after another. With 40 servers, this would take minutes.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 2</span>
+<h3 id="t2">Background jobs (works in 5.1 too)</h3>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">$sw.Restart()
+$jobs = foreach ($s in $servers) {
+    Start-Job -Name $s.Name -ArgumentList $s.Name, $s.IP -ScriptBlock {
+        param($Name, $IP)
+        [pscustomobject]@{ Server = $Name; Online = Test-Connection $IP -Count 2 -Quiet -TimeoutSeconds 1 }
+    }
+}
+Get-Job | Format-Table Name, State
+$jobs | Receive-Job -Wait -AutoRemoveJob | Select-Object Server, Online
+'Jobs: {0:N1} s' -f $sw.Elapsed.TotalSeconds</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Name      State
+----      -----
+localhost Running
+web01     Running
+web02     Running
+db01      Running
+app01     Running
+
+Server    Online
+------    ------
+localhost   True
+db01       False
+web01      False
+app01      False
+web02      False
+
+Jobs: 3.6 s</pre></div>
+<p>Results come back in whatever order the jobs finish. <code>Select-Object</code> hides the extra <code>PSComputerName</code> and <code>RunspaceId</code> columns that jobs add.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 3</span>
+<h3 id="t3">ForEach-Object -Parallel (PowerShell 7)</h3>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">$sw.Restart()
+$servers | ForEach-Object -Parallel {
+    [pscustomobject]@{ Server = $_.Name; Online = Test-Connection $_.IP -Count 2 -Quiet -TimeoutSeconds 1 }
+} -ThrottleLimit 10 | Sort-Object Server
+'Parallel: {0:N1} s' -f $sw.Elapsed.TotalSeconds</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Server    Online
+------    ------
+app01      False
+db01       False
+localhost   True
+web01      False
+web02      False
+
+Parallel: 3.1 s</pre></div>
+<div class="table-wrap"><table>
+<tr><th>Method</th><th>Time (5 servers)</th><th>Note</th></tr>
+<tr><td>Sequential</td><td>~13 s</td><td>Adds up every wait</td></tr>
+<tr><td><code>Start-Job</code></td><td>~3.6 s</td><td>Each job starts a new process (~0.5 s overhead)</td></tr>
+<tr><td><code>-Parallel</code></td><td>~3.1 s</td><td>Threads: least overhead</td></tr>
+</table></div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 4</span>
+<h3 id="t4">A schedulable script</h3>
+<p>Follow the topic 19 checklist: full paths from <code>$PSScriptRoot</code>, CSV history, exit code.</p>
+<div class="code"><div class="code-head">powershell · check-servers.ps1</div><pre><code class="language-powershell">#Requires -Version 7.0
+param(
+    [string]$ServerList = (Join-Path $PSScriptRoot 'datasets/servers.csv'),
+    [string]$OutFile    = (Join-Path $PSScriptRoot 'reports/server-checks.csv')
+)
+New-Item -ItemType Directory -Path (Split-Path $OutFile) -Force | Out-Null
+$time = Get-Date -Format 'yyyy-MM-dd HH:mm'
+
+$results = Import-Csv $ServerList | ForEach-Object -Parallel {
+    [pscustomobject]@{
+        Time   = $using:time
+        Server = $_.Name
+        Online = Test-Connection $_.IP -Count 2 -Quiet -TimeoutSeconds 1
+    }
+} -ThrottleLimit 10
+
+$results | Sort-Object Server | Export-Csv $OutFile -Append
+$down = @($results | Where-Object { -not $_.Online })
+Write-Output "$time  $($results.Count) checked, $($down.Count) down"
+exit ([int]($down.Count -gt 0))</code></pre></div>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">./check-servers.ps1; "exit code $LASTEXITCODE"
+Import-Csv reports/server-checks.csv | Select-Object -Last 3</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>2026-12-05 13:10  5 checked, 4 down
+exit code 1
+
+Time             Server    Online
+----             ------    ------
+2026-12-05 13:10 localhost True
+2026-12-05 13:10 web01     False
+2026-12-05 13:10 web02     False</pre></div>
+<p>Inside <code>-Parallel</code>, the script's <code>$time</code> is reached with <code>$using:time</code>, just like a job.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 5</span>
+<h3 id="t5">Register two scheduled tasks (Windows, admin)</h3>
+<p>Copy the unit6 folder (or at least the scripts and <code>datasets</code>) to <code>C:\Scripts\unit6</code>, so the path has no spaces and no user profile.</p>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">$root = 'C:\Scripts\unit6'
+function New-LabTask {
+    param([string]$Name, [string]$Script, $Trigger)
+    $action = New-ScheduledTaskAction -Execute 'pwsh.exe' `
+        -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$root\$Script`"" -WorkingDirectory $root
+    $task = @{
+        TaskName  = $Name
+        TaskPath  = '\CBCSLab\'
+        Action    = $action
+        Trigger   = $Trigger
+        Principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+        Settings  = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
+    }
+    Register-ScheduledTask @task -Force
+}
+
+New-LabTask -Name 'Lab-ServerCheck' -Script 'check-servers.ps1' `
+    -Trigger (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 30))
+New-LabTask -Name 'Lab-HealthCheck' -Script 'health-check.ps1' `
+    -Trigger (New-ScheduledTaskTrigger -Daily -At '07:00')</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>TaskPath    TaskName         State
+--------    --------         -----
+\CBCSLab\   Lab-ServerCheck  Ready
+\CBCSLab\   Lab-HealthCheck  Ready</pre></div>
+<p><code>-Force</code> on <code>Register-ScheduledTask</code> replaces an existing task of the same name, so this step can be re-run safely.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 6</span>
+<h3 id="t6">Run, verify, clean up (admin)</h3>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">Start-ScheduledTask -TaskPath '\CBCSLab\' -TaskName 'Lab-ServerCheck'
+Start-ScheduledTask -TaskPath '\CBCSLab\' -TaskName 'Lab-HealthCheck'
+Start-Sleep 20
+Get-ScheduledTask -TaskPath '\CBCSLab\' | Get-ScheduledTaskInfo |
+    Select-Object TaskName, LastRunTime, LastTaskResult, NextRunTime
+Get-ChildItem C:\Scripts\unit6\reports | Select-Object Name, LastWriteTime</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>TaskName        LastRunTime         LastTaskResult NextRunTime
+--------        -----------         -------------- -----------
+Lab-HealthCheck 05-12-2026 13:22:05              1 06-12-2026 07:00:00
+Lab-ServerCheck 05-12-2026 13:22:04              1 05-12-2026 13:52:04
+
+Name                                   LastWriteTime
+----                                   -------------
+health-LAB-PC07-20261205-1322.html     05-12-2026 13:22:09
+history.csv                            05-12-2026 13:22:09
+server-checks.csv                      05-12-2026 13:22:06</pre></div>
+<p><code>LastTaskResult = 1</code> is the <strong>exit code</strong> from your scripts: some servers are down and some health checks alerted. The scheduler is reporting your result correctly.</p>
+<div class="code"><div class="code-head">powershell · admin · clean up</div><pre><code class="language-powershell">Get-ScheduledTask -TaskPath '\CBCSLab\' | Unregister-ScheduledTask -Confirm:$false</code></pre></div>
+</div>
+
+<h2 id="challenge">Challenge</h2>
+<ol class="steps">
+  <li>Add a third task that runs <code>analyse-log.ps1</code> (Lab 6) at 23:55 every day.</li>
+  <li>Make <code>check-servers.ps1</code> also test port 5985 with <code>Test-NetConnection -Port</code> (Windows) or a <code>TcpClient</code>.</li>
+  <li>Export one task to XML and re-import it under a new name.</li>
+</ol>
+
+<h2 id="viva">Viva questions</h2>
+<details><summary>Why was <code>Start-Job</code> slower than <code>-Parallel</code>?</summary><p>Each background job starts a new PowerShell process. <code>-Parallel</code> uses threads inside the current process, which start much faster.</p></details>
+<details><summary>Why use <code>-WorkingDirectory</code> and full paths in the task action?</summary><p>A scheduled task normally starts in <code>C:\Windows\System32</code>. Without them, relative paths such as <code>datasets/servers.csv</code> would not be found.</p></details>
+<details><summary>What does <code>LastTaskResult</code> show?</summary><p>The exit code of the last run: 0 for success, or the code your script returned with <code>exit</code>, or a scheduler error code such as 2147942402 (file not found).</p></details>
+<details><summary>Why run as SYSTEM here?</summary><p>The checks are local, need admin rights for some services, and must run with nobody logged on. SYSTEM has no network identity, so tasks that need other servers should use a service account.</p></details>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

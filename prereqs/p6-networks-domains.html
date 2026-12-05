@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P6 · Networks, domains &amp; credentials</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="p6">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Before you start / P6</div>
+<h1>Networks, domains &amp; credentials</h1>
+<p class="lead">Remoting (topic 16), Active Directory (topic 18) and deployment (topic 20) all talk to <em>other computers</em>. This page covers the network and identity basics they assume.</p>
+<div class="meta-row"><span class="pill">Before you start P6</span><span class="pill grey">~30 min</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="p5-how-windows-runs.html">P5 How Windows runs things</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>To manage another computer you need three things: its <strong>address</strong> (name or IP), an open <strong>door</strong> (port), and a <strong>key</strong> (credentials with permission).</p></div>
+
+<h2 id="address">1 · Addresses: name and IP</h2>
+<div class="table-wrap"><table>
+<tr><th>Term</th><th>Meaning</th><th>Example</th></tr>
+<tr><td>Hostname</td><td>Computer's name</td><td><code>web01</code></td></tr>
+<tr><td>IP address</td><td>Its number on the network</td><td><code>10.0.0.11</code></td></tr>
+<tr><td>DNS</td><td>Turns names into IPs (like a phone book)</td><td><code>web01</code> → <code>10.0.0.11</code></td></tr>
+<tr><td>FQDN</td><td>Full name including the domain</td><td><code>web01.cbcs.local</code></td></tr>
+<tr><td><code>localhost</code></td><td>"This computer"</td><td><code>127.0.0.1</code></td></tr>
+</table></div>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">hostname
+Test-Connection localhost -Count 1</code></pre></div>
+<div class="output"><div class="out-head">output · sample, yours will differ</div><pre>LAB-PC07
+
+   Destination: localhost
+
+Ping Source           Address                   Latency BufferSize Status
+                                                   (ms)        (B)
+---- ------           -------                   ------- ---------- ------
+   1 LAB-PC07         ::1                             0         32 Success</pre></div>
+
+<h2 id="ports">2 · Ports: the doors</h2>
+<p>One computer runs many network services. Each listens on a numbered <strong>port</strong>.</p>
+<div class="table-wrap"><table>
+<tr><th>Port</th><th>Used by</th><th>Unit 6 topic</th></tr>
+<tr><td>5985 / 5986</td><td>WinRM (PowerShell Remoting) over HTTP / HTTPS</td><td>16</td></tr>
+<tr><td>22</td><td>SSH (remoting on Linux, and on Windows too)</td><td>16</td></tr>
+<tr><td>389 / 636</td><td>LDAP: talking to Active Directory</td><td>18</td></tr>
+<tr><td>445</td><td>SMB: file shares (<code>\\server\share</code>)</td><td>20</td></tr>
+<tr><td>3389</td><td>Remote Desktop</td><td>-</td></tr>
+</table></div>
+<div class="code"><div class="code-head">powershell · Windows</div><pre><code class="language-powershell">Test-NetConnection -ComputerName localhost -Port 5985</code></pre></div>
+<div class="output"><div class="out-head">output · sample, after remoting is enabled</div><pre>ComputerName     : localhost
+RemoteAddress    : ::1
+RemotePort       : 5985
+InterfaceAlias   : Loopback Pseudo-Interface 1
+SourceAddress    : ::1
+TcpTestSucceeded : True</pre></div>
+<p>A firewall can close a door. <code>TcpTestSucceeded : False</code> usually means "service not running" or "firewall blocking".</p>
+
+<h2 id="domain">3 · Workgroup vs domain</h2>
+<div class="tiles">
+  <div class="tile"><b>Workgroup</b><p>Each PC keeps its <em>own</em> list of users. Fine for home or 5 PCs.</p></div>
+  <div class="tile"><b>Domain</b><p>One central server keeps every user and computer. Used by colleges and companies.</p></div>
+</div>
+<div class="table-wrap"><table>
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Active Directory (AD)</td><td>Microsoft's directory: the central database of users, groups and computers.</td></tr>
+<tr><td>Domain Controller (DC)</td><td>The server that runs AD and checks passwords.</td></tr>
+<tr><td>Domain</td><td>A name for the whole organisation, e.g. <code>cbcs.local</code>.</td></tr>
+<tr><td>OU (Organizational Unit)</td><td>A folder inside AD, e.g. <code>Students</code>, <code>Staff\IT</code>.</td></tr>
+<tr><td>Group</td><td>A set of users given the same permissions, e.g. <code>IT-Admins</code>.</td></tr>
+</table></div>
+
+<h3 id="dn">Distinguished Name (DN): an AD address</h3>
+<p>Every AD object has a full path, written from the object <strong>up</strong> to the domain.</p>
+<div class="code"><div class="code-head">text</div><pre><code>CN=Aarav Sharma,OU=IT,OU=Staff,DC=cbcs,DC=local
+│               │             │
+│               │             └─ domain cbcs.local
+│               └─ inside OU "IT", inside OU "Staff"
+└─ common name of the object</code></pre></div>
+<div class="table-wrap"><table>
+<tr><th>Name type</th><th>Example</th><th>Used for</th></tr>
+<tr><td>SamAccountName</td><td><code>aarav.sharma</code></td><td>Old-style log-on: <code>CBCS\aarav.sharma</code></td></tr>
+<tr><td>UserPrincipalName (UPN)</td><td><code>aarav.sharma@cbcs.local</code></td><td>Modern log-on, looks like e-mail</td></tr>
+<tr><td>DistinguishedName</td><td><code>CN=Aarav Sharma,OU=IT,...</code></td><td>Exact location in AD</td></tr>
+</table></div>
+
+<h2 id="creds">4 · Credentials: the key</h2>
+<p>A credential is a user name plus a password. PowerShell stores it as a <strong><code>PSCredential</code></strong> object, so the password is never plain text.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$cred = Get-Credential          # pops up a box, or asks in the console
+$cred.UserName
+$cred.Password</code></pre></div>
+<div class="output"><div class="out-head">output · you typed CBCS\admin</div><pre>CBCS\admin
+System.Security.SecureString</pre></div>
+<p>The password is a <strong>SecureString</strong>: encrypted in memory and never printed. Pass <code>$cred</code> to <code>-Credential</code> on remote commands.</p>
+
+<h3 id="securestring">Asking for a password safely</h3>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$pw = Read-Host 'New password' -AsSecureString</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>New password: ********</pre></div>
+
+<div class="callout warn"><span class="ct">Never do this</span><code>$pw = 'Welcome@123'</code> in a script that is saved, shared or put in Git. Anyone who opens the file sees it. Ask at run time, or use a secret store. The labs use <code>ConvertTo-SecureString 'Lab@12345' -AsPlainText -Force</code> <strong>only</strong> for throw-away lab accounts.</div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Checking 3 servers from your desk</h3>
+<p>You want the free disk space on <code>web01</code>, <code>web02</code> and <code>db01</code>. Before writing any remoting code, check:</p>
+<ol class="steps">
+  <li><strong>Address:</strong> does <code>Test-Connection web01 -Count 1</code> reply?</li>
+  <li><strong>Door:</strong> does <code>Test-NetConnection web01 -Port 5985</code> say <code>True</code>?</li>
+  <li><strong>Key:</strong> is your account (or <code>$cred</code>) an admin on <code>web01</code>?</li>
+</ol>
+<p>Only when all three are yes will <code>Invoke-Command</code> (topic 16) work.</p>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Print your computer's hostname.</li>
+  <li>Ping <code>localhost</code> twice.</li>
+  <li>Write the DN for user <em>Priya Nair</em> in OU <code>HR</code> under OU <code>Staff</code> in domain <code>cbcs.local</code>.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">hostname
+Test-Connection localhost -Count 2
+# CN=Priya Nair,OU=HR,OU=Staff,DC=cbcs,DC=local</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li>Address (name/IP + DNS), door (port), key (credential).</li>
+  <li>WinRM listens on 5985 (HTTP) and 5986 (HTTPS).</li>
+  <li>Domain = central AD; DC = the server; OU = folder; DN = full path.</li>
+  <li><code>Get-Credential</code> → <code>PSCredential</code>; passwords are <code>SecureString</code>.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>Why should passwords not be stored in plain text inside a script?</strong> Anyone who can read the file, a backup or a Git history can read the password. Use <code>Get-Credential</code> or <code>Read-Host -AsSecureString</code> at run time, or a protected secret store.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

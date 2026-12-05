@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P1 · Unit 5 in 10 minutes</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="p1">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Before you start / P1</div>
+<h1>Unit 5 in 10 minutes</h1>
+<p class="lead">Unit 6 builds on Unit 5. This page recaps the ten ideas from Unit 5 that every Unit 6 script uses.</p>
+<div class="meta-row"><span class="pill">Before you start P1</span><span class="pill grey">~20 min</span><span class="pill grey">Any OS</span></div>
+
+<div class="prereq"><span class="ct">You should know:</span><span>PowerShell basics from Unit 5</span></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>Unit 5 taught the <strong>language</strong>. Unit 6 points that language at <strong>real admin jobs</strong>: files, services, users, servers. If anything below feels new, revise it first.</p></div>
+
+<h2 id="map">How Unit 5 leads into Unit 6</h2>
+<ul class="flow">
+  <li><span>Cmdlets &amp; pipeline</span></li>
+  <li><span>Variables &amp; logic</span></li>
+  <li><span>Functions</span></li>
+  <li><span>Error handling</span></li>
+  <li class="here"><span>Unit 6: automation</span></li>
+</ul>
+
+<h2 id="ten">The ten ideas</h2>
+<div class="table-wrap"><table>
+<tr><th>#</th><th>Idea</th><th>Looks like</th><th>Used in Unit 6 for</th></tr>
+<tr><td>1</td><td>Verb-Noun cmdlets</td><td><code>Get-Service</code></td><td>Every system task</td></tr>
+<tr><td>2</td><td>Objects with properties</td><td><code>$p.Name</code></td><td>Reading process, user, file details</td></tr>
+<tr><td>3</td><td>Pipeline &amp; <code>$_</code></td><td><code>| Where-Object { $_.CPU -gt 10 }</code></td><td>Filtering results</td></tr>
+<tr><td>4</td><td>Variables &amp; strings</td><td><code>"Hi $name"</code>, <code>"$($u.Name)"</code></td><td>Messages and file names</td></tr>
+<tr><td>5</td><td>Arrays</td><td><code>$list = 'a','b'</code></td><td>Lists of servers or users</td></tr>
+<tr><td>6</td><td>Hashtables</td><td><code>@{ Name = 'web01' }</code></td><td>Settings, splatting, objects</td></tr>
+<tr><td>7</td><td>if / switch</td><td><code>switch ($choice) { '1' {…} }</code></td><td>Menus, decisions</td></tr>
+<tr><td>8</td><td>Loops</td><td><code>foreach ($s in $servers) {…}</code></td><td>Doing a job many times</td></tr>
+<tr><td>9</td><td>Functions with <code>param()</code></td><td><code>function Get-X { param($Name) }</code></td><td>Modules, advanced functions</td></tr>
+<tr><td>10</td><td>try / catch</td><td><code>-ErrorAction Stop</code></td><td>Scripts that never crash silently</td></tr>
+</table></div>
+
+<h2 id="quick">One script that uses them all</h2>
+<p>Read it slowly. If you can explain every line, you are ready for Unit 6.</p>
+<div class="code"><div class="code-head">powershell · recap.ps1</div><pre><code class="language-powershell">function Get-FileReport {
+    param([string]$Folder = '.')              # 9: function + param
+
+    try {
+        $files = Get-ChildItem -Path $Folder -File -ErrorAction Stop   # 1, 10
+    }
+    catch {
+        Write-Host "Cannot read $Folder" -ForegroundColor Red
+        return
+    }
+
+    foreach ($f in $files) {                  # 8: loop
+        if ($f.Length -gt 500) { $size = 'Big' }   # 2, 7
+        else                   { $size = 'Small' }
+        "$($f.Name) is $size"                 # 4: string with $( )
+    }
+}
+
+Get-FileReport -Folder datasets
+Get-FileReport -Folder nowhere</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>app.log is Big
+deploy.json is Small
+inventory.xml is Big
+leavers.txt is Small
+monitor.json is Small
+new_users.csv is Small
+servers.csv is Small
+Cannot read nowhere</pre></div>
+
+<h2 id="gotchas">Five Unit 5 mistakes that still bite</h2>
+<div class="table-wrap"><table>
+<tr><th>Mistake</th><th>Fix</th></tr>
+<tr><td><code>if ($a == 5)</code></td><td>Use <code>-eq</code>: <code>if ($a -eq 5)</code></td></tr>
+<tr><td><code>"Name: $user.Name"</code> prints the whole object</td><td>Use <code>"Name: $($user.Name)"</code></td></tr>
+<tr><td><code>Get-Total(5, 7)</code></td><td>Call like a cmdlet: <code>Get-Total 5 7</code></td></tr>
+<tr><td><code>try</code> does not catch a cmdlet error</td><td>Add <code>-ErrorAction Stop</code></td></tr>
+<tr><td>CSV numbers compare as text</td><td>Convert: <code>[int]$_.Qty</code></td></tr>
+</table></div>
+
+<h2 id="new">What is new in Unit 6</h2>
+<div class="tiles">
+  <div class="tile"><b>Bigger tools</b><p>Modules and advanced functions with checked input.</p></div>
+  <div class="tile"><b>Real data</b><p>CSV, JSON and XML files in and out.</p></div>
+  <div class="tile"><b>The system</b><p>Processes, services, registry, logs, monitoring.</p></div>
+  <div class="tile"><b>Other machines</b><p>Remoting, Active Directory, deployment.</p></div>
+  <div class="tile"><b>Later</b><p>Background jobs and scheduled tasks.</p></div>
+  <div class="tile"><b>People</b><p>Menus, prompts and simple windows (GUI).</p></div>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Make an array of three city names and print each one in capitals with <code>foreach</code>.</li>
+  <li>Write <code>Test-Even</code> that returns <code>$true</code> for even numbers.</li>
+  <li>Read <code>datasets/servers.csv</code> and show only the <code>Production</code> servers.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$cities = 'Pune', 'Delhi', 'Mumbai'
+foreach ($c in $cities) { $c.ToUpper() }
+
+function Test-Even { param([int]$Number) $Number % 2 -eq 0 }
+Test-Even 4          # True
+
+Import-Csv datasets/servers.csv | Where-Object { $_.Environment -eq 'Production' }</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li>Unit 6 uses every Unit 5 idea. Revise any that feel shaky.</li>
+  <li>Objects + pipeline + functions + try/catch are the four pillars.</li>
+  <li>Open PowerShell inside the <code>unit6</code> folder so <code>datasets/</code> paths work.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>Why do admins prefer PowerShell scripts to clicking in the GUI?</strong> A script does the same job the same way every time, works on 1 or 1,000 machines, can run unattended on a schedule, and keeps a record of what was done.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

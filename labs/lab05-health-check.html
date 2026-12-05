@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab 5 · System health check</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="lab05">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Labs / Lab 5</div>
+<h1>Lab 5: System health check</h1>
+<p class="lead">Build <code>health-check.ps1</code>. It reads its limits from JSON, checks disks, memory, uptime, services and processes, can fix stopped services, and writes an HTML report plus a CSV history.</p>
+<div class="meta-row"><span class="pill">Lab 5</span><span class="pill grey">Advanced</span><span class="pill grey">~90 min</span><span class="pill grey">Windows · admin for -Fix</span></div>
+
+<div class="prereq"><span class="ct">Topics used:</span><a href="../notes/t05-json.html">05 JSON</a><a href="../notes/t09-processes.html">09 Processes</a><a href="../notes/t10-services.html">10 Services</a><a href="../notes/t11-registry.html">11 Registry</a><a href="../notes/t12-monitoring.html">12 Monitoring</a><a href="../notes/t02-advanced-functions.html">02 -WhatIf</a></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> One page that says "all green"</h3>
+<p>Your manager wants one page each morning showing whether each server is healthy, and wants stopped services fixed automatically. This script is that page. In Lab 7 it runs on a schedule, and in Lab 8 on many machines.</p>
+</div>
+
+<h2 id="aim">Aim</h2>
+<ul class="check">
+  <li>Drive checks from <code>datasets/monitor.json</code>.</li>
+  <li>Return every check as the same kind of object: Check, Target, Value, Status.</li>
+  <li>Fix stopped services only when <code>-Fix</code> is given, with <code>-WhatIf</code> support.</li>
+  <li>Produce HTML and CSV output and a meaningful exit code.</li>
+</ul>
+
+<h2 id="plan">Plan</h2>
+<ul class="flow">
+  <li><span>Load config</span></li>
+  <li><span>System info</span></li>
+  <li><span>Disk + memory</span></li>
+  <li><span>Services (+Fix)</span></li>
+  <li><span>Top processes</span></li>
+  <li class="here"><span>Report + exit code</span></li>
+</ul>
+<div class="table-wrap"><table>
+<tr><th>Check</th><th>OK when</th><th>Source</th></tr>
+<tr><td>Disk</td><td>Free % ≥ <code>Thresholds.DiskFreePercent</code></td><td><code>Win32_LogicalDisk</code></td></tr>
+<tr><td>Memory</td><td>Free % ≥ <code>Thresholds.MemoryFreePercent</code></td><td><code>Win32_OperatingSystem</code></td></tr>
+<tr><td>Uptime</td><td>Less than 30 days since reboot (patching!)</td><td><code>LastBootUpTime</code></td></tr>
+<tr><td>Service</td><td>Each item of <code>Services</code> is Running</td><td><code>Get-Service</code></td></tr>
+<tr><td>Process</td><td>Each item of <code>WatchProcesses</code> is running</td><td><code>Get-Process</code></td></tr>
+</table></div>
+
+<h2 id="tasks">Tasks</h2>
+
+<div class="task">
+<span class="task-tag">Task 1</span>
+<h3 id="t1">Parameters, config and a result helper</h3>
+<div class="code"><div class="code-head">powershell · health-check.ps1</div><pre><code class="language-powershell">[CmdletBinding(SupportsShouldProcess)]
+param(
+    [ValidateScript({ Test-Path $_ })]
+    [string]$ConfigPath = (Join-Path $PSScriptRoot 'datasets/monitor.json'),
+    [switch]$Fix
+)
+
+$cfg     = Get-Content $ConfigPath -Raw | ConvertFrom-Json
+$limits  = $cfg.Thresholds
+$results = [System.Collections.Generic.List[object]]::new()
+
+function Add-Result {
+    param([string]$Check, [string]$Target, [string]$Value, [bool]$Ok)
+    $results.Add([pscustomobject]@{
+        Time   = Get-Date -Format 'yyyy-MM-dd HH:mm'
+        Check  = $Check
+        Target = $Target
+        Value  = $Value
+        Status = if ($Ok) { 'OK' } else { 'ALERT' }
+    })
+}</code></pre></div>
+<p>A <code>List[object]</code> grows cheaply with <code>.Add()</code>. Every check calls <code>Add-Result</code>, so the report has one shape.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 2</span>
+<h3 id="t2">System info, disk, memory, uptime</h3>
+<div class="code"><div class="code-head">powershell · health-check.ps1 (add)</div><pre><code class="language-powershell">$os  = Get-CimInstance Win32_OperatingSystem
+$reg = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+$info = [pscustomobject]@{
+    Computer = $env:COMPUTERNAME
+    OS       = $os.Caption
+    Build    = $reg.CurrentBuild                        # from the registry (topic 11)
+    LastBoot = $os.LastBootUpTime
+}
+
+# Disks
+Get-CimInstance Win32_LogicalDisk -Filter 'DriveType = 3' | ForEach-Object {
+    $free = [math]::Round($_.FreeSpace / $_.Size * 100)
+    Add-Result 'Disk' $_.DeviceID "$free% free" ($free -ge $limits.DiskFreePercent)
+}
+
+# Memory (KB values)
+$memFree = [math]::Round($os.FreePhysicalMemory / $os.TotalVisibleMemorySize * 100)
+Add-Result 'Memory' 'RAM' "$memFree% free" ($memFree -ge $limits.MemoryFreePercent)
+
+# Uptime
+$days = [math]::Floor(((Get-Date) - $os.LastBootUpTime).TotalDays)
+Add-Result 'Uptime' 'OS' "$days days" ($days -lt 30)</code></pre></div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 3</span>
+<h3 id="t3">Services, with an optional fix</h3>
+<div class="code"><div class="code-head">powershell · health-check.ps1 (add)</div><pre><code class="language-powershell">foreach ($name in $cfg.Services) {
+    $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+    if (-not $svc) { Add-Result 'Service' $name 'Not installed' $false; continue }
+
+    if ($svc.Status -ne 'Running' -and $Fix -and $PSCmdlet.ShouldProcess($name, 'Start service')) {
+        try   { Start-Service $name -ErrorAction Stop; $svc.Refresh() }
+        catch { Write-Warning "Could not start ${name}: $($_.Exception.Message)" }
+    }
+    Add-Result 'Service' $name $svc.Status ($svc.Status -eq 'Running')
+}</code></pre></div>
+<p>The fix only runs with <code>-Fix</code>, and <code>-Fix -WhatIf</code> previews it. <code>$svc.Refresh()</code> reloads the status after starting the service.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 4</span>
+<h3 id="t4">Processes: watched and top consumers</h3>
+<div class="code"><div class="code-head">powershell · health-check.ps1 (add)</div><pre><code class="language-powershell">foreach ($p in $cfg.WatchProcesses) {
+    $running = @(Get-Process -Name $p -ErrorAction SilentlyContinue).Count
+    Add-Result 'Process' $p "$running running" ($running -gt 0)
+}
+
+$top = Get-Process | Sort-Object WorkingSet64 -Descending |
+    Select-Object -First $limits.TopProcesses Name, Id,
+        @{ n = 'MemoryMB'; e = { [math]::Round($_.WorkingSet64 / 1MB) } }</code></pre></div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 5</span>
+<h3 id="t5">Report, history and exit code</h3>
+<div class="code"><div class="code-head">powershell · health-check.ps1 (add)</div><pre><code class="language-powershell">$folder = Join-Path $PSScriptRoot $cfg.ReportFolder
+New-Item -ItemType Directory -Path $folder -Force -WhatIf:$false | Out-Null
+
+# CSV history: one row per check per run
+$results | Export-Csv (Join-Path $folder 'history.csv') -Append -WhatIf:$false
+
+# HTML report
+$css = @'
+&lt;style&gt;
+ body{font-family:Segoe UI,Arial;margin:24px} table{border-collapse:collapse;margin-bottom:18px}
+ th,td{border:1px solid #ccc;padding:4px 10px} th{background:#eee}
+ .ALERT{background:#fde2e1;font-weight:bold} .OK{background:#e3f6e8}
+&lt;/style&gt;
+'@
+$body  = $info | ConvertTo-Html -As List -Fragment -PreContent '&lt;h2&gt;System&lt;/h2&gt;'
+$body += $results | ConvertTo-Html -Fragment -PreContent '&lt;h2&gt;Checks&lt;/h2&gt;'
+$body += $top | ConvertTo-Html -Fragment -PreContent '&lt;h2&gt;Top processes (memory)&lt;/h2&gt;'
+$html  = ConvertTo-Html -Title "Health $env:COMPUTERNAME" -Head $css -Body ($body -join "`n")
+$html  = $html -replace '&lt;td&gt;(OK|ALERT)&lt;/td&gt;', '&lt;td class="$1"&gt;$1&lt;/td&gt;'      # colour the status cells
+$file  = Join-Path $folder ("health-{0}-{1:yyyyMMdd-HHmm}.html" -f $env:COMPUTERNAME, (Get-Date))
+$html | Set-Content $file -WhatIf:$false
+
+# console summary + exit code
+$results | Format-Table Check, Target, Value, Status -AutoSize | Out-Host
+$alerts = @($results | Where-Object Status -eq 'ALERT').Count
+Write-Host "$alerts alert(s). Report: $file"
+exit ([int]($alerts -gt 0))</code></pre></div>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">.\health-check.ps1
+$LASTEXITCODE</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Check   Target  Value         Status
+-----   ------  -----         ------
+Disk    C:      13% free      ALERT
+Disk    D:      43% free      OK
+Memory  RAM     39% free      OK
+Uptime  OS      4 days        OK
+Service Spooler Running       OK
+Service W32Time Stopped       ALERT
+Service BITS    Running       OK
+Service WinRM   Running       OK
+Process explorer 1 running    OK
+Process pwsh    2 running     OK
+
+2 alert(s). Report: C:\unit6\reports\health-LAB-PC07-20261205-1230.html
+1</pre></div>
+<p><code>-WhatIf:$false</code> on the report lines means that even a <code>-WhatIf</code> run still writes its report.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 6</span>
+<h3 id="t6">Try the fix (admin)</h3>
+<div class="code"><div class="code-head">powershell · admin</div><pre><code class="language-powershell">Stop-Service W32Time                       # break something on purpose
+.\health-check.ps1 -Fix -WhatIf            # preview
+.\health-check.ps1 -Fix                    # fix
+Invoke-Item (Get-ChildItem reports\*.html | Sort-Object LastWriteTime | Select-Object -Last 1)</code></pre></div>
+<div class="output"><div class="out-head">output · part</div><pre>What if: Performing the operation "Start service" on target "W32Time".
+...
+Service W32Time Running       OK</pre></div>
+</div>
+
+<h2 id="challenge">Challenge</h2>
+<ol class="steps">
+  <li>Add a <strong>CPU</strong> check with <code>Get-Counter</code> (average of 3 samples, alert above 85%).</li>
+  <li>Add a check that counts System-log errors in the last 24 hours (topic 13).</li>
+  <li>Move all the checks into functions inside your <code>AdminTools</code> module from Lab 1.</li>
+</ol>
+
+<h2 id="cleanup">Clean up</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Set-Service W32Time -StartupType Manual     # if you changed it
+# keep health-check.ps1: Labs 7 and 8 use it</code></pre></div>
+
+<h2 id="viva">Viva questions</h2>
+<details><summary>Why are the thresholds in JSON and not in the script?</summary><p>Different servers or environments need different limits. Editing a JSON file is safer than editing code, and the same script works everywhere.</p></details>
+<details><summary>Why does every check produce the same object shape?</summary><p>One shape (Check, Target, Value, Status) can be sorted, filtered, exported to CSV and turned into one HTML table, whatever the check was.</p></details>
+<details><summary>Why exit with 1 when there are alerts?</summary><p>Task Scheduler and monitoring tools read the exit code. 1 marks the run as "needs attention" without anyone opening the report.</p></details>
+<details><summary>How does <code>-Fix -WhatIf</code> avoid starting the service?</summary><p><code>$PSCmdlet.ShouldProcess()</code> returns false under <code>-WhatIf</code> and only prints the "What if" message, so <code>Start-Service</code> is skipped.</p></details>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

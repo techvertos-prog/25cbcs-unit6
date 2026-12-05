@@ -1,0 +1,8 @@
+{
+  "AppName": "StudentPortal",
+  "Version": "2.0.0",
+  "Source": "datasets/release",
+  "Targets": ["web01", "web02"],
+  "TargetRoot": "servers",
+  "KeepBackups": 2
+}

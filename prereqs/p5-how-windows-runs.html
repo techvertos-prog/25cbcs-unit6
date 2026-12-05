@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P5 · How Windows runs things</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="p5">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Before you start / P5</div>
+<h1>How Windows runs things</h1>
+<p class="lead">Before you automate processes, services, the registry, logs and tasks, you need a simple picture of what each one <em>is</em>. No commands yet, just ideas.</p>
+<div class="meta-row"><span class="pill">Before you start P5</span><span class="pill grey">~20 min</span><span class="pill grey">Concepts</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="p2-lab-setup.html">P2 Lab setup</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>A <strong>program</strong> is a file on disk. When it runs it becomes a <strong>process</strong>. A <strong>service</strong> is a process Windows keeps running in the background. A <strong>scheduled task</strong> starts something at a set time. The <strong>registry</strong> stores settings, and <strong>event logs</strong> record what happened.</p></div>
+
+<h2 id="picture">The big picture</h2>
+<div class="tiles">
+  <div class="tile"><b>Program</b><p>A file such as <code>notepad.exe</code>. It does nothing until started.</p></div>
+  <div class="tile"><b>Process</b><p>A running copy of a program. It has an ID (PID) and uses CPU and memory.</p></div>
+  <div class="tile"><b>Service</b><p>A background process with no window. Starts at boot, keeps running (e.g. Print Spooler).</p></div>
+  <div class="tile"><b>Scheduled task</b><p>"Run this program at 2 AM daily" or "at log-on".</p></div>
+  <div class="tile"><b>Registry</b><p>Windows' settings database: keys (folders) and values (settings).</p></div>
+  <div class="tile"><b>Event log</b><p>Windows' diary: errors, warnings, log-ons, restarts.</p></div>
+</div>
+
+<h2 id="process">Process</h2>
+<div class="table-wrap"><table>
+<tr><th>Fact</th><th>Example</th></tr>
+<tr><td>Name</td><td><code>notepad</code></td></tr>
+<tr><td>Process ID (PID)</td><td><code>8124</code>, unique while it runs</td></tr>
+<tr><td>CPU time</td><td>Seconds of processor used so far</td></tr>
+<tr><td>Memory (working set)</td><td>RAM in use, e.g. 25 MB</td></tr>
+</table></div>
+<p>Open Notepad twice and you get <strong>two processes</strong> of the same program, with two different PIDs.</p>
+
+<h2 id="service">Service</h2>
+<div class="table-wrap"><table>
+<tr><th>Property</th><th>Meaning</th><th>Example</th></tr>
+<tr><td>Name</td><td>Short name for scripts</td><td><code>Spooler</code></td></tr>
+<tr><td>DisplayName</td><td>Friendly name</td><td>Print Spooler</td></tr>
+<tr><td>Status</td><td>Now</td><td>Running / Stopped</td></tr>
+<tr><td>StartType</td><td>At boot</td><td>Automatic / Manual / Disabled</td></tr>
+<tr><td>Log on as</td><td>Account it runs under</td><td>LocalSystem</td></tr>
+<tr><td>Dependencies</td><td>Services it needs first</td><td>Spooler needs RPCSS</td></tr>
+</table></div>
+<p>Open <code>services.msc</code> to see them in the GUI. Topic 10 does the same from PowerShell.</p>
+
+<h2 id="registry">Registry</h2>
+<p>Think of it as folders (<strong>keys</strong>) holding name = data pairs (<strong>values</strong>).</p>
+<div class="table-wrap"><table>
+<tr><th>Hive (top folder)</th><th>PowerShell drive</th><th>Holds</th></tr>
+<tr><td><code>HKEY_LOCAL_MACHINE</code></td><td><code>HKLM:</code></td><td>Settings for the whole computer (needs admin to change)</td></tr>
+<tr><td><code>HKEY_CURRENT_USER</code></td><td><code>HKCU:</code></td><td>Settings for the logged-in user (safe to practise)</td></tr>
+</table></div>
+<div class="code"><div class="code-head">text · one registry value</div><pre><code>Key  : HKCU:\Software\CBCSLab
+Value: Theme  (type String)  = Dark</code></pre></div>
+<div class="callout warn"><span class="ct">Careful</span>A wrong change under <code>HKLM:</code> can stop Windows booting. Practise only under <code>HKCU:\Software\CBCSLab</code>.</div>
+
+<h2 id="eventlog">Event logs</h2>
+<div class="table-wrap"><table>
+<tr><th>Log</th><th>Records</th></tr>
+<tr><td>System</td><td>Drivers, services starting/stopping, shutdowns</td></tr>
+<tr><td>Application</td><td>Programs' messages and crashes</td></tr>
+<tr><td>Security</td><td>Log-ons, failed log-ons (event 4625), needs admin</td></tr>
+</table></div>
+<p>Each entry has a time, a level (Information, Warning, Error), a source and an <strong>Event ID</strong>. GUI: <code>eventvwr.msc</code>.</p>
+
+<h2 id="cim">CIM / WMI: asking Windows questions</h2>
+<p>Windows keeps a catalogue of facts about itself: OS version, disks, memory, BIOS. You query it with <code>Get-CimInstance</code> and a <strong>class name</strong>, such as <code>Win32_LogicalDisk</code> for disks. Topic 12 uses it for monitoring.</p>
+
+<h2 id="linux">Same ideas on Linux</h2>
+<div class="table-wrap"><table>
+<tr><th>Windows</th><th>Linux</th></tr>
+<tr><td>Service (<code>services.msc</code>)</td><td>systemd unit (<code>systemctl</code>)</td></tr>
+<tr><td>Scheduled task</td><td><code>cron</code> / systemd timer</td></tr>
+<tr><td>Registry</td><td>Text files in <code>/etc</code></td></tr>
+<tr><td>Event log</td><td><code>journalctl</code>, <code>/var/log</code></td></tr>
+<tr><td>CIM / WMI</td><td><code>/proc</code>, <code>lscpu</code>, <code>df</code></td></tr>
+</table></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> "The printer has stopped!"</h3>
+<p>A user cannot print. Follow the chain:</p>
+<ul class="flow">
+  <li><span>Event log: Spooler crashed</span></li>
+  <li><span>Service: Spooler = Stopped</span></li>
+  <li><span>Restart service</span></li>
+  <li class="here"><span>Task: check every hour</span></li>
+</ul>
+<p>Every box here is a Unit 6 topic: logs (13), services (10), scheduled tasks (15).</p>
+</div>
+
+<h2 id="try">Try it (GUI, 5 minutes)</h2>
+<ol class="steps">
+  <li>Open Task Manager (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd>) → Details. Find the PID of <code>explorer.exe</code>.</li>
+  <li>Run <code>services.msc</code>. Find <strong>Print Spooler</strong>. Note its Status and Startup type.</li>
+  <li>Run <code>eventvwr.msc</code> → Windows Logs → System. Find the most recent Error.</li>
+</ol>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li>Program on disk → process in memory (has a PID).</li>
+  <li>Service = background process managed by Windows, with a StartType.</li>
+  <li>Registry = keys + values; <code>HKLM:</code> machine, <code>HKCU:</code> user.</li>
+  <li>Event logs: System, Application, Security, each entry with an Event ID.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>What is the difference between a process and a service?</strong> A process is any running program. A service is a special process that Windows starts and manages in the background, often at boot, without a user logged on and without a window.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

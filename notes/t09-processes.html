@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>09 · Processes</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t09">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 09</div>
+<h1>Processes</h1>
+<p class="lead">Find what is running, see what is eating CPU and memory, start programs, and stop the ones that hang. It's Task Manager, but scriptable.</p>
+<div class="meta-row"><span class="pill">Topic 09</span><span class="pill grey">~30 min</span><span class="pill grey">Any OS</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="../prereqs/p5-how-windows-runs.html">P5 How Windows runs things</a><a href="../prereqs/p3-building-objects.html">P3 Calculated properties</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>The four verbs: <strong>Get</strong>, <strong>Start</strong>, <strong>Stop</strong>, <strong>Wait</strong> <code>-Process</code>. Each process is an object, so sort and filter it like any other.</p></div>
+
+<h2 id="get">See what is running</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-Process | Select-Object -First 4
+Get-Process -Name explorer
+Get-Process -Name *chrome*        # wildcards work</code></pre></div>
+<div class="output"><div class="out-head">output · Windows, sample</div><pre> NPM(K)    PM(M)      WS(M)     CPU(s)      Id  SI ProcessName
+ ------    -----      -----     ------      --  -- -----------
+     23    12.41      28.10       0.48    6512   1 AggregatorHost
+     31    28.73      54.02       3.11    9120   1 ApplicationFrameHost
+     12     2.10       8.37       0.02    4016   0 svchost
+    114   112.67     201.44      58.30    5288   1 explorer</pre></div>
+<div class="table-wrap"><table>
+<tr><th>Column</th><th>Means</th></tr>
+<tr><td><code>WS(M)</code></td><td>Working set: RAM in use now, in MB</td></tr>
+<tr><td><code>CPU(s)</code></td><td>Total processor seconds used since start</td></tr>
+<tr><td><code>Id</code></td><td>Process ID (PID)</td></tr>
+<tr><td><code>SI</code></td><td>Session (0 = services, 1+ = logged-in users)</td></tr>
+</table></div>
+
+<h2 id="top">Top 5 by memory, in MB</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-Process |
+    Sort-Object WorkingSet64 -Descending |
+    Select-Object -First 5 Name, Id,
+        @{ n = 'MemoryMB'; e = { [math]::Round($_.WorkingSet64 / 1MB) } },
+        @{ n = 'CPU';      e = { [math]::Round($_.CPU, 1) } }</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Name        Id MemoryMB   CPU
+----        -- --------   ---
+chrome    7740      612 412.6
+Code     11288      455 120.3
+MsMpEng   3920      301  98.4
+explorer  5288      201  58.3
+Teams     8812      188  44.0</pre></div>
+<p>Swap <code>WorkingSet64</code> for <code>CPU</code> to rank by processor time.</p>
+
+<h2 id="details">Useful extra properties</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-Process -Name explorer | Select-Object Name, Id, StartTime, Path, Responding</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Name       : explorer
+Id         : 5288
+StartTime  : 05-12-2026 08:31:12
+Path       : C:\WINDOWS\explorer.exe
+Responding : True</pre></div>
+<p><code>Responding = False</code> means "Not responding" in Task Manager (Windows). <code>Get-Process -IncludeUserName</code> (admin) shows who owns each process.</p>
+
+<h2 id="start">Start a program</h2>
+<div class="table-wrap"><table>
+<tr><th>Command</th><th>Does</th></tr>
+<tr><td><code>Start-Process notepad</code></td><td>Open Notepad.</td></tr>
+<tr><td><code>Start-Process notepad -ArgumentList 'C:\notes.txt'</code></td><td>Open with a file.</td></tr>
+<tr><td><code>$p = Start-Process notepad -PassThru</code></td><td>Return the new process object.</td></tr>
+<tr><td><code>Start-Process setup.exe -ArgumentList '/quiet' -Wait</code></td><td>Wait until it finishes (installers, topic 20).</td></tr>
+<tr><td><code>Start-Process pwsh -Verb RunAs</code></td><td>Start as administrator (UAC prompt, Windows).</td></tr>
+<tr><td><code>Start-Process https://learn.microsoft.com</code></td><td>Open in the default browser.</td></tr>
+</table></div>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$p = Start-Process notepad -PassThru
+"Started Notepad with PID $($p.Id)"</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>Started Notepad with PID 13044</pre></div>
+
+<h2 id="stop">Stop a process</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Stop-Process -Id $p.Id -WhatIf
+Stop-Process -Id $p.Id
+Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>What if: Performing the operation "Stop-Process" on target "notepad (13044)".</pre></div>
+<div class="callout warn"><span class="ct">Careful</span><code>Stop-Process</code> kills immediately: unsaved work is lost. Stopping system processes (<code>csrss</code>, <code>wininit</code>) crashes Windows. Always filter tightly and try <code>-WhatIf</code> first.</div>
+
+<h2 id="wait">Wait for a process</h2>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$p = Start-Process notepad -PassThru
+Write-Host 'Close Notepad to continue...'
+Wait-Process -Id $p.Id -Timeout 120
+'Notepad closed, carrying on.'</code></pre></div>
+
+<h2 id="hung">Find hung programs (Windows)</h2>
+<div class="code"><div class="code-head">powershell · Windows</div><pre><code class="language-powershell">Get-Process | Where-Object { $_.MainWindowTitle -and -not $_.Responding } |
+    Select-Object Name, Id, MainWindowTitle</code></pre></div>
+<p>Only processes with a window (<code>MainWindowTitle</code> not empty) can be "not responding".</p>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario 1</span> Watchdog: keep an app running</h3>
+<p>A kiosk PC must always show the attendance app. If it closes, restart it. Run this every 5 minutes as a scheduled task (topic 15).</p>
+<div class="code"><div class="code-head">powershell · watchdog.ps1</div><pre><code class="language-powershell">$name = 'notepad'                    # use your app's process name
+if (-not (Get-Process -Name $name -ErrorAction SilentlyContinue)) {
+    Start-Process $name
+    Add-Content watchdog.log "$(Get-Date -Format s)  $name was not running - started"
+}</code></pre></div>
+</div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario 2</span> "The PC is slow"</h3>
+<p>A user calls in. Before remoting in (topic 16), you ask them to run one line, and it shows the culprit:</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-Process | Sort-Object CPU -Descending | Select-Object -First 3 Name, CPU, Id</code></pre></div>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Count how many processes are running.</li>
+  <li>Show the 3 processes using the most CPU time.</li>
+  <li>Start Notepad with <code>-PassThru</code>, print its PID, then stop it by PID.</li>
+  <li>Group processes by name and show any name with more than 5 copies.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">(Get-Process).Count
+Get-Process | Sort-Object CPU -Descending | Select-Object -First 3 Name, CPU
+$p = Start-Process notepad -PassThru; $p.Id; Stop-Process -Id $p.Id
+Get-Process | Group-Object Name | Where-Object Count -gt 5 | Select-Object Name, Count</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li><code>Get-Process</code> → objects with Name, Id, CPU, WorkingSet64, StartTime, Path.</li>
+  <li><code>Start-Process -PassThru</code> returns the process; <code>-Wait</code> waits for it.</li>
+  <li><code>Stop-Process -Id</code> (safer than <code>-Name</code>), with <code>-WhatIf</code> first.</li>
+  <li>Convert bytes with <code>/ 1MB</code> inside a calculated property.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>Why is stopping a process by Id safer than by Name?</strong> Many processes can share a name (every Chrome tab, every svchost). <code>-Name</code> stops all of them. An Id is unique, so only the one intended process is stopped.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

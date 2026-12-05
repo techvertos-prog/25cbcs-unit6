@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Practice files</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="datasets">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Reference / Practice files</div>
+<h1>Practice files</h1>
+<p class="lead">Small files in <code>unit6/datasets/</code> that the topics and labs use as realistic admin data: joiners, leavers, servers, configs, an inventory, a log and a release.</p>
+<div class="meta-row"><span class="pill">Reference</span><span class="pill grey">8 files + 1 folder</span><span class="pill grey">Read-only practice data</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="../prereqs/p2-lab-setup.html">P2 Lab setup</a><a href="../prereqs/p4-data-formats.html">P4 CSV, JSON &amp; XML</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>Open PowerShell <strong>inside the <code>unit6</code> folder</strong>. Labs write their output to <code>out/</code>, <code>reports/</code>, <code>logs/</code> or <code>servers/</code>, never into <code>datasets/</code>.</p></div>
+
+<div class="table-wrap"><table>
+<tr><th>File</th><th>Kind</th><th>Load with</th><th>Used in</th></tr>
+<tr><td><a href="#new-users"><code>new_users.csv</code></a></td><td>Joiners from HR</td><td><code>Import-Csv</code></td><td>04, 17, 18 · Labs 1, 2, 3, 9</td></tr>
+<tr><td><a href="#leavers"><code>leavers.txt</code></a></td><td>Leavers, one per line</td><td><code>Get-Content</code></td><td>18 · Lab 9</td></tr>
+<tr><td><a href="#servers"><code>servers.csv</code></a></td><td>Server list</td><td><code>Import-Csv</code></td><td>P3, 14, 16 · Labs 7, 8</td></tr>
+<tr><td><a href="#monitor"><code>monitor.json</code></a></td><td>Monitoring config</td><td><code>ConvertFrom-Json</code></td><td>05, 10, 12 · Labs 2, 5</td></tr>
+<tr><td><a href="#inventory"><code>inventory.xml</code></a></td><td>Asset inventory</td><td><code>[xml]</code></td><td>06 · Lab 2</td></tr>
+<tr><td><a href="#applog"><code>app.log</code></a></td><td>Application log</td><td><code>Get-Content</code> + regex</td><td>03, 13 · Labs 3, 6</td></tr>
+<tr><td><a href="#deploy"><code>deploy.json</code></a></td><td>Deployment manifest</td><td><code>ConvertFrom-Json</code></td><td>20 · Lab 10</td></tr>
+<tr><td><a href="#release"><code>release/</code></a></td><td>App release 2.0.0</td><td><code>Copy-Item</code></td><td>20 · Lab 10</td></tr>
+</table></div>
+
+<h2 id="new-users">new_users.csv</h2>
+<p>Eight joiners, two per department, in four cities.</p>
+<div class="dataset short"><div class="ds-head"><span class="ds-name">datasets/new_users.csv</span></div><pre><code>FirstName,LastName,Department,Title,City
+Aarav,Sharma,IT,Support Engineer,Pune
+Priya,Nair,HR,HR Executive,Mumbai
+Rohan,Mehta,Finance,Accountant,Pune
+Sneha,Iyer,IT,System Administrator,Bengaluru
+Kabir,Singh,Sales,Sales Executive,Delhi
+Isha,Patel,HR,Recruiter,Mumbai
+Vikram,Rao,Finance,Finance Manager,Bengaluru
+Ananya,Das,Sales,Sales Manager,Delhi</code></pre></div>
+
+<h2 id="leavers">leavers.txt</h2>
+<div class="dataset short"><div class="ds-head"><span class="ds-name">datasets/leavers.txt</span></div><pre><code>kabir.singh
+isha.patel</code></pre></div>
+
+<h2 id="servers">servers.csv</h2>
+<p>Only <code>localhost</code> exists in your lab; the others are there so you can practise handling failures.</p>
+<div class="dataset short"><div class="ds-head"><span class="ds-name">datasets/servers.csv</span></div><pre><code>Name,Role,Environment,IP
+localhost,Lab,Test,127.0.0.1
+web01,Web,Production,10.0.0.11
+web02,Web,Production,10.0.0.12
+db01,Database,Production,10.0.0.21
+app01,Application,Test,10.0.0.31</code></pre></div>
+
+<h2 id="monitor">monitor.json</h2>
+<div class="dataset short"><div class="ds-head"><span class="ds-name">datasets/monitor.json</span></div><pre><code class="language-json">{
+  "Services": ["Spooler", "W32Time", "BITS", "WinRM"],
+  "WatchProcesses": ["explorer", "pwsh"],
+  "Thresholds": {
+    "DiskFreePercent": 15,
+    "MemoryFreePercent": 10,
+    "TopProcesses": 5
+  },
+  "ReportFolder": "reports",
+  "LogFile": "logs/monitor.log"
+}</code></pre></div>
+
+<h2 id="inventory">inventory.xml</h2>
+<div class="dataset"><div class="ds-head"><span class="ds-name">datasets/inventory.xml</span></div><pre><code class="language-xml">&lt;?xml version="1.0" encoding="utf-8"?&gt;
+&lt;Inventory updated="2026-12-01"&gt;
+  &lt;Computer Name="LAB-PC01" Type="Desktop"&gt;
+    &lt;Owner&gt;aarav.sharma&lt;/Owner&gt;
+    &lt;OS&gt;Windows 11&lt;/OS&gt;
+    &lt;RAMGB&gt;16&lt;/RAMGB&gt;
+    &lt;Software&gt;
+      &lt;App Name="Chrome" Version="131.0" /&gt;
+      &lt;App Name="7-Zip" Version="24.08" /&gt;
+    &lt;/Software&gt;
+  &lt;/Computer&gt;
+  &lt;Computer Name="LAB-PC02" Type="Laptop"&gt;
+    &lt;Owner&gt;priya.nair&lt;/Owner&gt;
+    &lt;OS&gt;Windows 10&lt;/OS&gt;
+    &lt;RAMGB&gt;8&lt;/RAMGB&gt;
+    &lt;Software&gt;
+      &lt;App Name="Chrome" Version="129.0" /&gt;
+    &lt;/Software&gt;
+  &lt;/Computer&gt;
+  &lt;Computer Name="LAB-SRV01" Type="Server"&gt;
+    &lt;Owner&gt;sneha.iyer&lt;/Owner&gt;
+    &lt;OS&gt;Windows Server 2022&lt;/OS&gt;
+    &lt;RAMGB&gt;32&lt;/RAMGB&gt;
+    &lt;Software&gt;
+      &lt;App Name="IIS" Version="10.0" /&gt;
+      &lt;App Name="7-Zip" Version="23.01" /&gt;
+    &lt;/Software&gt;
+  &lt;/Computer&gt;
+&lt;/Inventory&gt;</code></pre></div>
+
+<h2 id="applog">app.log</h2>
+<p>Format: <code>date time [LEVEL] [server] message</code>. 9 INFO, 4 WARN and 6 ERROR lines.</p>
+<div class="dataset"><div class="ds-head"><span class="ds-name">datasets/app.log</span></div><pre><code>2026-12-01 08:00:01 [INFO]  [web01] Service started
+2026-12-01 08:02:14 [INFO]  [web01] User login: aarav.sharma
+2026-12-01 08:05:40 [WARN]  [db01] Query took 2.8 s
+2026-12-01 08:10:03 [INFO]  [web02] User login: priya.nair
+2026-12-01 08:15:22 [ERROR] [web01] Login failed: kabir.singh
+2026-12-01 08:15:30 [ERROR] [web01] Login failed: kabir.singh
+2026-12-01 08:15:41 [ERROR] [web01] Login failed: kabir.singh
+2026-12-01 08:30:00 [INFO]  [app01] Backup started
+2026-12-01 08:42:10 [INFO]  [app01] Backup finished in 730 s
+2026-12-01 09:01:55 [WARN]  [web02] Disk usage at 82%
+2026-12-01 09:12:08 [ERROR] [db01] Connection pool exhausted
+2026-12-01 09:12:20 [INFO]  [db01] Connection pool recovered
+2026-12-01 09:30:47 [INFO]  [web02] User login: sneha.iyer
+2026-12-01 09:45:13 [WARN]  [web02] Disk usage at 88%
+2026-12-01 10:02:36 [ERROR] [web02] Disk full: cannot write session file
+2026-12-01 10:05:00 [INFO]  [web02] Old logs removed, 3.2 GB freed
+2026-12-01 10:20:19 [ERROR] [app01] Email to priya.nair failed
+2026-12-01 10:45:58 [WARN]  [db01] Query took 3.4 s
+2026-12-01 11:00:00 [INFO]  [web01] Service stopped</code></pre></div>
+
+<h2 id="deploy">deploy.json</h2>
+<div class="dataset short"><div class="ds-head"><span class="ds-name">datasets/deploy.json</span></div><pre><code class="language-json">{
+  "AppName": "StudentPortal",
+  "Version": "2.0.0",
+  "Source": "datasets/release",
+  "Targets": ["web01", "web02"],
+  "TargetRoot": "servers",
+  "KeepBackups": 2
+}</code></pre></div>
+
+<h2 id="release">release/ folder</h2>
+<div class="table-wrap"><table>
+<tr><th>File</th><th>Content</th></tr>
+<tr><td><code>version.txt</code></td><td><code>2.0.0</code></td></tr>
+<tr><td><code>index.html</code></td><td>A tiny "StudentPortal 2.0.0" page</td></tr>
+<tr><td><code>settings.json</code></td><td><code>{ "AppName": "StudentPortal", "Port": 8080, "Database": "db01", "Debug": false }</code></td></tr>
+</table></div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>How many joiners are in Pune?</li>
+  <li>Which services does <code>monitor.json</code> watch?</li>
+  <li>How many ERROR lines are in <code>app.log</code>?</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">(Import-Csv datasets/new_users.csv | Where-Object City -eq 'Pune').Count           # 2
+(Get-Content datasets/monitor.json -Raw | ConvertFrom-Json).Services               # Spooler W32Time BITS WinRM
+(Select-String -Path datasets/app.log -Pattern '\[ERROR\]').Count                    # 6</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li>Run from the <code>unit6</code> folder; never edit <code>datasets/</code>. Copy first.</li>
+  <li>CSV/TXT/LOG values are text; JSON keeps numbers and true/false.</li>
+</ul>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

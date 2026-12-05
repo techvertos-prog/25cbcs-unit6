@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>13 · Logs: read &amp; write</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="t13">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Topics / 13</div>
+<h1>Logs: read &amp; write</h1>
+<p class="lead">Logs answer "what happened, and when?". You will read three kinds: Windows event logs, text logs from applications, and the logs your <em>own</em> scripts write.</p>
+<div class="meta-row"><span class="pill">Topic 13</span><span class="pill grey">~45 min</span><span class="pill grey">Any OS (event logs: Windows)</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="t03-file-handling.html">03 File handling</a><a href="../prereqs/p5-how-windows-runs.html">P5 (event logs)</a><a href="t12-monitoring.html">12 Monitoring</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>Turn log <strong>lines</strong> into log <strong>objects</strong> (time, level, source, message). After that, counting errors per server or per hour is just <code>Where-Object</code> and <code>Group-Object</code>.</p></div>
+
+<div class="tiles">
+  <div class="tile"><b>1 · Event logs</b><p><code>Get-WinEvent</code>: System, Application, Security.</p></div>
+  <div class="tile"><b>2 · Text logs</b><p><code>Get-Content</code> + regex → objects.</p></div>
+  <div class="tile"><b>3 · Your logs</b><p>A <code>Write-Log</code> function + <code>Start-Transcript</code>.</p></div>
+</div>
+
+<h2 id="winevent">1 · Windows event logs</h2>
+<div class="code"><div class="code-head">powershell · Windows</div><pre><code class="language-powershell">Get-WinEvent -LogName System -MaxEvents 3</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>   ProviderName: Service Control Manager
+
+TimeCreated            Id LevelDisplayName Message
+-----------            -- ---------------- -------
+05-12-2026 09:41:12  7036 Information      The Windows Update service entered the running state.
+05-12-2026 09:40:58  7040 Information      The start type of the BITS service was changed ...
+05-12-2026 09:12:03  7031 Error            The Print Spooler service terminated unexpectedly ...</pre></div>
+
+<h3 id="filter">Filter fast with -FilterHashtable</h3>
+<p>Let Windows do the filtering. It is much faster than piping everything to <code>Where-Object</code>.</p>
+<div class="code"><div class="code-head">powershell · Windows</div><pre><code class="language-powershell">Get-WinEvent -FilterHashtable @{
+    LogName   = 'System'
+    Level     = 2                          # 1 Critical, 2 Error, 3 Warning, 4 Information
+    StartTime = (Get-Date).AddDays(-1)     # last 24 hours
+} -ErrorAction SilentlyContinue |
+    Select-Object TimeCreated, Id, ProviderName, Message</code></pre></div>
+<div class="table-wrap"><table>
+<tr><th>Useful event IDs</th><th>Log</th><th>Means</th></tr>
+<tr><td>4624 / 4625</td><td>Security</td><td>Log-on success / <strong>failure</strong> (admin needed)</td></tr>
+<tr><td>4740</td><td>Security (on a DC)</td><td>Account locked out</td></tr>
+<tr><td>7031 / 7034</td><td>System</td><td>A service crashed</td></tr>
+<tr><td>6005 / 6006 / 6008</td><td>System</td><td>Event log started (boot) / stopped (shutdown) / unexpected shutdown</td></tr>
+<tr><td>1074</td><td>System</td><td>Who or what restarted the PC</td></tr>
+</table></div>
+<div class="callout note"><span class="ct">No events?</span>If nothing matches, <code>Get-WinEvent</code> raises an error "No events were found". <code>-ErrorAction SilentlyContinue</code> turns that into "nothing returned".</div>
+
+<h3 id="write-event">Write to the event log</h3>
+<p>Monitoring tools watch the event log, so your script's alerts can go there too.</p>
+<div class="code"><div class="code-head">powershell · Windows PowerShell 5.1, admin, once</div><pre><code class="language-powershell">New-EventLog -LogName Application -Source 'CBCSLab'
+Write-EventLog -LogName Application -Source 'CBCSLab' -EventId 1001 -EntryType Warning -Message 'Disk C: below 15%'</code></pre></div>
+<div class="callout note"><span class="ct">PowerShell 7</span><code>New-EventLog</code>/<code>Write-EventLog</code> exist only in 5.1. From PowerShell 7, use <code>eventcreate /T WARNING /ID 101 /L APPLICATION /SO CBCSLab /D "Disk C: below 15%"</code>, or keep a text log (section 3).</div>
+
+<h2 id="text">2 · Parse a text log</h2>
+<div class="dataset short"><div class="ds-head"><span class="ds-name">datasets/app.log (first lines)</span></div><pre><code>2026-12-01 08:00:01 [INFO]  [web01] Service started
+2026-12-01 08:02:14 [INFO]  [web01] User login: aarav.sharma
+2026-12-01 08:05:40 [WARN]  [db01] Query took 2.8 s
+2026-12-01 08:15:22 [ERROR] [web01] Login failed: kabir.singh</code></pre></div>
+<p>A <strong>regex with named groups</strong> cuts each line into parts. <code>(?&lt;Level&gt;\w+)</code> means "capture a word and call it Level". After <code>-match</code>, the parts are in <code>$Matches</code>.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$pattern = '^(?&lt;Date&gt;\S+) (?&lt;Time&gt;\S+) \[(?&lt;Level&gt;\w+)\]\s+\[(?&lt;Server&gt;\w+)\] (?&lt;Message&gt;.+)$'
+
+$entries = Get-Content datasets/app.log | ForEach-Object {
+    if ($_ -match $pattern) {
+        [pscustomobject]@{
+            Time    = [datetime]"$($Matches.Date) $($Matches.Time)"
+            Level   = $Matches.Level
+            Server  = $Matches.Server
+            Message = $Matches.Message
+        }
+    }
+}
+$entries | Select-Object -First 3</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Time                Level Server Message
+----                ----- ------ -------
+01-12-2026 08:00:01 INFO  web01  Service started
+01-12-2026 08:02:14 INFO  web01  User login: aarav.sharma
+01-12-2026 08:05:40 WARN  db01   Query took 2.8 s</pre></div>
+<div class="table-wrap"><table>
+<tr><th>Regex piece</th><th>Matches</th></tr>
+<tr><td><code>\S+</code></td><td>One or more non-space characters</td></tr>
+<tr><td><code>\[</code> <code>\]</code></td><td>Literal square brackets</td></tr>
+<tr><td><code>\w+</code></td><td>A word (letters, digits, _)</td></tr>
+<tr><td><code>\s+</code></td><td>One or more spaces</td></tr>
+<tr><td><code>.+</code></td><td>Everything else</td></tr>
+</table></div>
+
+<h3 id="analyse">Now ask questions</h3>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$entries | Group-Object Level | Select-Object Name, Count
+
+$entries | Where-Object Level -eq 'ERROR' |
+    Group-Object Server | Sort-Object Count -Descending | Select-Object Name, Count
+
+$entries | Where-Object Level -eq 'ERROR' |
+    Group-Object { $_.Time.Hour } | Select-Object @{ n = 'Hour'; e = { $_.Name } }, Count</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Name  Count
+----  -----
+ERROR     6
+INFO      9
+WARN      4
+
+Name  Count
+----  -----
+web01     3
+app01     1
+db01      1
+web02     1
+
+Hour Count
+---- -----
+8        3
+9        1
+10       2</pre></div>
+<p>Because <code>Time</code> is a real <code>[datetime]</code>, you can group by <code>.Hour</code> or filter "last 30 minutes".</p>
+
+<h2 id="own">3 · Logs from your own scripts</h2>
+<h3 id="writelog">A reusable Write-Log function</h3>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">function Write-Log {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Message,
+        [ValidateSet('INFO', 'WARN', 'ERROR')][string]$Level = 'INFO',
+        [string]$Path = 'logs/script.log'
+    )
+    $folder = Split-Path $Path -Parent
+    if ($folder -and -not (Test-Path $folder)) { New-Item -ItemType Directory $folder | Out-Null }
+
+    $line  = '{0:yyyy-MM-dd HH:mm:ss} [{1}] {2}' -f (Get-Date), $Level, $Message
+    Add-Content -Path $Path -Value $line
+    $color = @{ INFO = 'Gray'; WARN = 'Yellow'; ERROR = 'Red' }[$Level]
+    Write-Host $line -ForegroundColor $color
+}
+
+Write-Log 'Backup started'
+Write-Log 'Disk C: 13% free' -Level WARN
+Write-Log 'Copy failed: access denied' -Level ERROR</code></pre></div>
+<div class="output"><div class="out-head">output · and the same lines in logs/script.log</div><pre>2026-12-05 10:15:30 [INFO] Backup started
+2026-12-05 10:15:30 [WARN] Disk C: 13% free
+2026-12-05 10:15:30 [ERROR] Copy failed: access denied</pre></div>
+<div class="callout tip"><span class="ct">Good log lines</span>Sortable timestamp (<code>yyyy-MM-dd HH:mm:ss</code>), a level, and <em>what</em> plus <em>which</em>: "Copy failed: <strong>web01</strong> access denied", not just "Error".</div>
+
+<h3 id="transcript">Record everything: Start-Transcript</h3>
+<p>A transcript saves everything shown in the console, including errors you didn't catch. It is ideal for scheduled scripts nobody watches.</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Start-Transcript -Path "logs/run-$(Get-Date -Format yyyyMMdd-HHmm).txt" -Append
+# ... the whole script ...
+Stop-Transcript</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Transcript started, output file is logs/run-20261205-1015.txt
+...
+Transcript stopped, output file is C:\unit6\logs\run-20261205-1015.txt</pre></div>
+
+<h3 id="rotate">Keep logs from growing forever</h3>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">Get-ChildItem logs -Filter 'run-*.txt' |
+    Where-Object LastWriteTime -lt (Get-Date).AddDays(-14) |
+    Remove-Item</code></pre></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> Is someone guessing passwords?</h3>
+<p>Three failed log-ins in 20 seconds for one account look like an attack, or a user with Caps Lock on. Find accounts with 3 or more failures:</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$entries | Where-Object Message -like 'Login failed*' |
+    Group-Object { ($_.Message -split ': ')[1] } |
+    Where-Object Count -ge 3 | Select-Object Name, Count</code></pre></div>
+<div class="output"><div class="out-head">output</div><pre>Name        Count
+----        -----
+kabir.singh     3</pre></div>
+<p>On a real domain controller you would ask the Security log for event 4625 instead, with the same grouping idea. <a href="../labs/lab06-log-analyser.html">Lab 6</a> turns this into a full report.</p>
+</div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Show only the WARN entries from <code>$entries</code>.</li>
+  <li>Which server has the most log lines of any level?</li>
+  <li>Use <code>Write-Log</code> to log "Lab started" and then print the log file.</li>
+  <li>(Windows) Show the last 5 Error events from the System log.</li>
+</ol>
+<details><summary>Answers</summary>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$entries | Where-Object Level -eq 'WARN'
+$entries | Group-Object Server | Sort-Object Count -Descending | Select-Object -First 1 Name, Count   # web01, web02 (6 each)
+Write-Log 'Lab started'; Get-Content logs/script.log
+Get-WinEvent -FilterHashtable @{ LogName = 'System'; Level = 2 } -MaxEvents 5</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li><code>Get-WinEvent -FilterHashtable @{ LogName; Level; StartTime; Id }</code>.</li>
+  <li>Text logs: regex named groups + <code>$Matches</code> → <code>[pscustomobject]</code>.</li>
+  <li>Your scripts: <code>Write-Log</code> with time + level + message; <code>Start-Transcript</code> for everything.</li>
+  <li>Delete old logs on a schedule.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>Why is <code>-FilterHashtable</code> better than <code>Get-WinEvent | Where-Object</code>?</strong> With <code>-FilterHashtable</code>, the event log service filters the events and returns only the matches. Piping to <code>Where-Object</code> first reads and converts every event into an object, which is far slower on large logs.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

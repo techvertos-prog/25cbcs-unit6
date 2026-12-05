@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P4 · CSV, JSON &amp; XML at a glance</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="p4">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Before you start / P4</div>
+<h1>CSV, JSON &amp; XML at a glance</h1>
+<p class="lead">Admins exchange data in three text formats. Before learning the cmdlets (topics 04–06), learn to <em>read</em> each format by eye.</p>
+<div class="meta-row"><span class="pill">Before you start P4</span><span class="pill grey">~20 min</span><span class="pill grey">Any OS</span></div>
+
+<div class="prereq"><span class="ct">Before this:</span><a href="p3-building-objects.html">P3 Building objects</a></div>
+
+<div class="keyidea"><span class="ct">Key idea</span><p>All three hold the <strong>same kind of data</strong>, a list of things with named fields. CSV is a <strong>flat table</strong>. JSON and XML can <strong>nest</strong> (things inside things).</p></div>
+
+<h2 id="same">The same two users, three ways</h2>
+<h3 id="csv">CSV: comma-separated values</h3>
+<div class="dataset short"><div class="ds-head"><span class="ds-name">users.csv</span></div><pre><code>Name,Department,City
+Aarav,IT,Pune
+Priya,HR,Mumbai</code></pre></div>
+<p>Line 1 is the <strong>header</strong> (column names). Every other line is one <strong>row</strong>. Commas separate the fields.</p>
+
+<h3 id="json">JSON: JavaScript Object Notation</h3>
+<div class="dataset short"><div class="ds-head"><span class="ds-name">users.json</span></div><pre><code class="language-json">[
+  { "Name": "Aarav", "Department": "IT", "City": "Pune" },
+  { "Name": "Priya", "Department": "HR", "City": "Mumbai" }
+]</code></pre></div>
+<p><code>[ ]</code> is a <strong>list</strong>. <code>{ }</code> is an <strong>object</strong>. <code>"key": value</code> is one field.</p>
+
+<h3 id="xml">XML: eXtensible Markup Language</h3>
+<div class="dataset short"><div class="ds-head"><span class="ds-name">users.xml</span></div><pre><code class="language-xml">&lt;Users&gt;
+  &lt;User Name="Aarav"&gt;
+    &lt;Department&gt;IT&lt;/Department&gt;
+    &lt;City&gt;Pune&lt;/City&gt;
+  &lt;/User&gt;
+  &lt;User Name="Priya"&gt;
+    &lt;Department&gt;HR&lt;/Department&gt;
+    &lt;City&gt;Mumbai&lt;/City&gt;
+  &lt;/User&gt;
+&lt;/Users&gt;</code></pre></div>
+<p><code>&lt;User&gt; … &lt;/User&gt;</code> is an <strong>element</strong> (open and close tags). <code>Name="Aarav"</code> is an <strong>attribute</strong>. There is exactly one outer <strong>root</strong> element (<code>&lt;Users&gt;</code>).</p>
+
+<h2 id="words">Words to know</h2>
+<div class="table-wrap"><table>
+<tr><th>Format</th><th>Words</th></tr>
+<tr><td>CSV</td><td>header, row, field, delimiter (the comma, or <code>;</code> / tab)</td></tr>
+<tr><td>JSON</td><td>object <code>{}</code>, array <code>[]</code>, key, value, string, number, <code>true</code>/<code>false</code>, <code>null</code>, nesting</td></tr>
+<tr><td>XML</td><td>element, tag, attribute, root, child, node, XPath (a search path)</td></tr>
+</table></div>
+
+<h2 id="nest">Nesting: why JSON and XML exist</h2>
+<p>A server has <em>several</em> ports. A flat CSV row has nowhere good to put a list. JSON and XML do.</p>
+<div class="dataset short"><div class="ds-head"><span class="ds-name">server.json</span></div><pre><code class="language-json">{
+  "Name": "web01",
+  "Ports": [80, 443],
+  "Owner": { "Team": "Web", "Lead": "Sneha" }
+}</code></pre></div>
+
+<h2 id="choose">Which one, when?</h2>
+<div class="table-wrap"><table>
+<tr><th></th><th>CSV</th><th>JSON</th><th>XML</th></tr>
+<tr><td>Shape</td><td>Flat table</td><td>Nested</td><td>Nested + attributes</td></tr>
+<tr><td>Opens in Excel</td><td>✔ easily</td><td>✘</td><td>Sort of</td></tr>
+<tr><td>Typical use</td><td>User lists, reports, bulk imports</td><td>Config files, web APIs, cloud</td><td>Older configs, Windows tasks, <code>.config</code> files, Group Policy reports</td></tr>
+<tr><td>Read in PowerShell</td><td><code>Import-Csv</code></td><td><code>Get-Content -Raw | ConvertFrom-Json</code></td><td><code>[xml](Get-Content file)</code></td></tr>
+<tr><td>Write from PowerShell</td><td><code>Export-Csv</code></td><td><code>ConvertTo-Json | Set-Content</code></td><td><code>$xml.Save()</code> or <code>Export-Clixml</code></td></tr>
+</table></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> One morning at the help desk</h3>
+<ul>
+<li><strong>HR e-mails a CSV</strong> of 40 new joiners. You create their accounts from it (topic 18, lab 9).</li>
+<li><strong>The monitoring script reads a JSON</strong> config of services and limits (topic 12, lab 5).</li>
+<li><strong>An old inventory tool exports XML</strong>. You pull out every PC with outdated software (topic 06, lab 2).</li>
+</ul>
+</div>
+
+<h2 id="spot">Spot the mistake</h2>
+<div class="table-wrap"><table>
+<tr><th>Broken</th><th>Why</th></tr>
+<tr><td><code>{ "Name": 'Aarav' }</code></td><td>JSON needs <strong>double</strong> quotes.</td></tr>
+<tr><td><code>{ "a": 1, }</code></td><td>No comma after the last item in JSON.</td></tr>
+<tr><td><code>&lt;City&gt;Pune&lt;/city&gt;</code></td><td>XML tags are case-sensitive: <code>City</code> ≠ <code>city</code>.</td></tr>
+<tr><td><code>Aarav,IT,Pune,Extra</code> under a 3-column header</td><td>CSV row has more fields than the header.</td></tr>
+</table></div>
+
+<h2 id="try">Try it</h2>
+<ol class="steps">
+  <li>Open <code>datasets/monitor.json</code>. How many services does it list?</li>
+  <li>Open <code>datasets/inventory.xml</code>. Which attribute holds the computer's name?</li>
+  <li>Write the row for <em>Rohan, Finance, Pune</em> in all three formats.</li>
+</ol>
+<details><summary>Answers</summary>
+<p>1: four (Spooler, W32Time, BITS, WinRM). 2: <code>Name</code> on <code>&lt;Computer&gt;</code>. 3:</p>
+<div class="code"><div class="code-head">text</div><pre><code>CSV : Rohan,Finance,Pune
+JSON: { "Name": "Rohan", "Department": "Finance", "City": "Pune" }
+XML : &lt;User Name="Rohan"&gt;&lt;Department&gt;Finance&lt;/Department&gt;&lt;City&gt;Pune&lt;/City&gt;&lt;/User&gt;</code></pre></div>
+</details>
+
+<h2 id="remember">Remember</h2>
+<ul class="check">
+  <li>CSV = flat table with a header row.</li>
+  <li>JSON = <code>{ }</code> objects and <code>[ ]</code> lists, double quotes only.</li>
+  <li>XML = tags, attributes and one root element; case-sensitive.</li>
+</ul>
+<div class="callout exam"><span class="ct">Viva</span><strong>Why is JSON preferred over CSV for configuration files?</strong> Configuration is nested (a database section, a list of services). JSON holds nested objects and lists naturally and keeps value types such as numbers and true/false. CSV is only a flat table of text.</div>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>

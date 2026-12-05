@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab 4 · GUI new-joiner form</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-root="../" data-page="lab04">
+<main class="content">
+<article>
+
+<div class="breadcrumb"><a href="../index.html">Home</a> / Labs / Lab 4</div>
+<h1>Lab 4: GUI new-joiner form</h1>
+<p class="lead">Build a Windows Forms window where HR types a new joiner's details. It previews the username and e-mail, validates the input, and appends the joiner to a CSV that IT's scripts can use.</p>
+<div class="meta-row"><span class="pill">Lab 4</span><span class="pill grey">Intermediate</span><span class="pill grey">~75 min</span><span class="pill grey">Windows</span></div>
+
+<div class="prereq"><span class="ct">Topics used:</span><a href="../notes/t08-gui.html">08 GUI scripting</a><a href="../notes/t04-csv.html">04 CSV</a><a href="../notes/t07-menus-prompts.html">07 Validation in loops</a></div>
+
+<div class="usecase">
+<h3><span class="uc-tag">Scenario</span> HR hates spreadsheets</h3>
+<p>HR keeps sending joiner lists with typos, missing departments and extra spaces, and IT's bulk-create script fails. A small form with a drop-down for Department and checks on every field means the CSV IT receives is <strong>always</strong> clean.</p>
+</div>
+
+<h2 id="aim">Aim</h2>
+<ul class="check">
+  <li>Lay out labels, text boxes, a combo box, buttons and a list box.</li>
+  <li>React to <code>TextChanged</code> and <code>Click</code> events.</li>
+  <li>Validate input and show friendly message boxes.</li>
+  <li>Append rows to a CSV with the same columns as <code>new_users.csv</code>.</li>
+</ul>
+
+<h2 id="plan">Plan</h2>
+<ul class="flow">
+  <li><span>Form + layout helper</span></li>
+  <li><span>Fields</span></li>
+  <li><span>Live preview</span></li>
+  <li><span>Validate + Save</span></li>
+  <li class="here"><span>List of saved</span></li>
+</ul>
+<div class="output"><div class="out-head">the finished window</div><pre>┌─ New joiner ───────────────────────────────────┐
+│ First name  [ Rohan              ]             │
+│ Last name   [ Mehta              ]             │
+│ Department  [ Finance          ▼ ]             │
+│ Title       [ Accountant         ]             │
+│ City        [ Pune               ]             │
+│                                                │
+│ Username: rohan.mehta                          │
+│ E-mail:   rohan.mehta@cbcs.local               │
+│                                                │
+│ [  Save  ]  [ Clear ]                          │
+│ ┌────────────────────────────────────────────┐ │
+│ │ aarav.sharma (IT)                          │ │
+│ │ rohan.mehta (Finance)                      │ │
+│ └────────────────────────────────────────────┘ │
+└────────────────────────────────────────────────┘</pre></div>
+
+<h2 id="tasks">Tasks</h2>
+
+<div class="task">
+<span class="task-tag">Task 1</span>
+<h3 id="t1">Window and a layout helper</h3>
+<p>Creating a label + text box pair takes eight lines each time. A helper function keeps the script short.</p>
+<div class="code"><div class="code-head">powershell · joiner-form.ps1</div><pre><code class="language-powershell">Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$OutCsv = Join-Path $PSScriptRoot 'out/joiners.csv'
+
+$form = New-Object System.Windows.Forms.Form
+$form.Text            = 'New joiner'
+$form.Size            = New-Object System.Drawing.Size(480, 520)
+$form.StartPosition   = 'CenterScreen'
+$form.FormBorderStyle = 'FixedDialog'
+$form.MaximizeBox     = $false
+$form.Font            = New-Object System.Drawing.Font('Segoe UI', 10)
+
+function Add-Field {
+    param([string]$Label, [int]$Top, [System.Windows.Forms.Control]$Control)
+    $lbl = New-Object System.Windows.Forms.Label
+    $lbl.Text     = $Label
+    $lbl.Location = New-Object System.Drawing.Point(20, ($Top + 3))
+    $lbl.AutoSize = $true
+    $Control.Location = New-Object System.Drawing.Point(130, $Top)
+    $Control.Width    = 300
+    $form.Controls.AddRange(@($lbl, $Control))
+    $Control
+}</code></pre></div>
+<p>The helper returns the control, so you can keep it in a variable and read <code>.Text</code> later.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 2</span>
+<h3 id="t2">The fields</h3>
+<div class="code"><div class="code-head">powershell · joiner-form.ps1 (add)</div><pre><code class="language-powershell">$txtFirst = Add-Field 'First name' 20  (New-Object System.Windows.Forms.TextBox)
+$txtLast  = Add-Field 'Last name'  55  (New-Object System.Windows.Forms.TextBox)
+
+$cmbDept  = Add-Field 'Department' 90  (New-Object System.Windows.Forms.ComboBox)
+$cmbDept.DropDownStyle = 'DropDownList'
+$cmbDept.Items.AddRange(@('IT', 'HR', 'Finance', 'Sales'))
+
+$txtTitle = Add-Field 'Title'      125 (New-Object System.Windows.Forms.TextBox)
+$txtCity  = Add-Field 'City'       160 (New-Object System.Windows.Forms.TextBox)
+
+$lblPreview = New-Object System.Windows.Forms.Label
+$lblPreview.Location = New-Object System.Drawing.Point(20, 200)
+$lblPreview.Size     = New-Object System.Drawing.Size(420, 45)
+$lblPreview.ForeColor = 'DarkGreen'
+$form.Controls.Add($lblPreview)</code></pre></div>
+<p><code>DropDownList</code> means the user must <em>pick</em> a department and cannot type a misspelt one. That is validation by design.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 3</span>
+<h3 id="t3">Live preview with TextChanged</h3>
+<div class="code"><div class="code-head">powershell · joiner-form.ps1 (add)</div><pre><code class="language-powershell">function Get-Username {
+    ('{0}.{1}' -f $txtFirst.Text.Trim(), $txtLast.Text.Trim()).ToLower()
+}
+
+$updatePreview = {
+    if ($txtFirst.Text -and $txtLast.Text) {
+        $u = Get-Username
+        $lblPreview.Text = "Username: $u`nE-mail:   $u@cbcs.local"
+    }
+    else { $lblPreview.Text = '' }
+}
+$txtFirst.Add_TextChanged($updatePreview)
+$txtLast.Add_TextChanged($updatePreview)</code></pre></div>
+<p>One script block handles two events. The preview updates on every key press.</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 4</span>
+<h3 id="t4">Validate and save</h3>
+<div class="code"><div class="code-head">powershell · joiner-form.ps1 (add)</div><pre><code class="language-powershell">function Test-Form {
+    $errors = @()
+    if ($txtFirst.Text.Trim() -notmatch '^[A-Za-z]+$') { $errors += 'First name: letters only' }
+    if ($txtLast.Text.Trim()  -notmatch '^[A-Za-z]+$') { $errors += 'Last name: letters only' }
+    if (-not $cmbDept.SelectedItem)                    { $errors += 'Pick a department' }
+    if ($txtTitle.Text.Trim().Length -lt 3)            { $errors += 'Title: at least 3 characters' }
+    if ($txtCity.Text.Trim() -notmatch '^[A-Za-z ]+$') { $errors += 'City: letters only' }
+    $errors
+}
+
+$btnSave = New-Object System.Windows.Forms.Button
+$btnSave.Text     = 'Save'
+$btnSave.Location = New-Object System.Drawing.Point(20, 255)
+$btnSave.Add_Click({
+    $problems = Test-Form
+    if ($problems) {
+        [System.Windows.Forms.MessageBox]::Show(($problems -join "`n"), 'Please fix', 'OK', 'Warning') | Out-Null
+        return
+    }
+    $u = Get-Username
+    if ((Test-Path $OutCsv) -and (Import-Csv $OutCsv | Where-Object { ('{0}.{1}' -f $_.FirstName, $_.LastName).ToLower() -eq $u })) {
+        [System.Windows.Forms.MessageBox]::Show("$u is already in the list.", 'Duplicate', 'OK', 'Information') | Out-Null
+        return
+    }
+    New-Item -ItemType Directory -Path (Split-Path $OutCsv) -Force | Out-Null
+    [pscustomobject]@{
+        FirstName  = $txtFirst.Text.Trim()
+        LastName   = $txtLast.Text.Trim()
+        Department = $cmbDept.SelectedItem
+        Title      = $txtTitle.Text.Trim()
+        City       = $txtCity.Text.Trim()
+    } | Export-Csv -Path $OutCsv -Append
+    $lstSaved.Items.Add("$u ($($cmbDept.SelectedItem))") | Out-Null
+    &amp; $clearForm
+})
+$form.Controls.Add($btnSave)
+$form.AcceptButton = $btnSave</code></pre></div>
+<div class="output"><div class="out-head">message box · Save with empty fields</div><pre>┌─ Please fix ─────────────────────┐
+│ ⚠ First name: letters only       │
+│   Last name: letters only        │
+│   Pick a department              │
+│   Title: at least 3 characters   │
+│   City: letters only             │
+│                       [  OK  ]   │
+└──────────────────────────────────┘</pre></div>
+<p>The column order matches <code>datasets/new_users.csv</code>, so the file plugs straight into Lab 9. (In Windows PowerShell 5.1, add <code>-NoTypeInformation</code> to <code>Export-Csv</code>.)</p>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 5</span>
+<h3 id="t5">Clear button, saved list, show the form</h3>
+<div class="code"><div class="code-head">powershell · joiner-form.ps1 (add)</div><pre><code class="language-powershell">$clearForm = {
+    foreach ($t in $txtFirst, $txtLast, $txtTitle, $txtCity) { $t.Clear() }
+    $cmbDept.SelectedIndex = -1
+    $txtFirst.Focus()
+}
+$btnClear = New-Object System.Windows.Forms.Button
+$btnClear.Text     = 'Clear'
+$btnClear.Location = New-Object System.Drawing.Point(110, 255)
+$btnClear.Add_Click($clearForm)
+
+$lstSaved = New-Object System.Windows.Forms.ListBox
+$lstSaved.Location = New-Object System.Drawing.Point(20, 300)
+$lstSaved.Size     = New-Object System.Drawing.Size(420, 160)
+if (Test-Path $OutCsv) {                              # show earlier entries
+    Import-Csv $OutCsv | ForEach-Object {
+        $lstSaved.Items.Add(('{0}.{1} ({2})' -f $_.FirstName, $_.LastName, $_.Department).ToLower()) | Out-Null
+    }
+}
+
+$form.Controls.AddRange(@($btnClear, $lstSaved))
+[void]$form.ShowDialog()</code></pre></div>
+<div class="code"><div class="code-head">powershell · console</div><pre><code class="language-powershell">.\joiner-form.ps1         # add 2-3 joiners, close the window
+Import-Csv out/joiners.csv</code></pre></div>
+<div class="output"><div class="out-head">output · sample</div><pre>FirstName LastName Department Title      City
+--------- -------- ---------- -----      ----
+Rohan     Mehta    Finance    Accountant Pune
+Meera     Joshi    IT         Intern     Pune</pre></div>
+<div class="callout note"><span class="ct">Order matters</span><code>$clearForm</code> and <code>$lstSaved</code> are used inside the Save handler but defined later. That works because handlers run only <em>after</em> <code>ShowDialog()</code>, when everything exists.</div>
+</div>
+
+<div class="task">
+<span class="task-tag">Task 6</span>
+<h3 id="t6">Give it to HR</h3>
+<p>Create a desktop shortcut so HR never sees a console:</p>
+<div class="code"><div class="code-head">powershell</div><pre><code class="language-powershell">$ws  = New-Object -ComObject WScript.Shell
+$lnk = $ws.CreateShortcut("$env:USERPROFILE\Desktop\New joiner.lnk")
+$lnk.TargetPath = 'pwsh.exe'
+$lnk.Arguments  = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PWD\joiner-form.ps1`""
+$lnk.Save()</code></pre></div>
+</div>
+
+<h2 id="challenge">Challenge</h2>
+<ol class="steps">
+  <li>Add a <strong>Start date</strong> using a <code>DateTimePicker</code> control and save it as <code>yyyy-MM-dd</code>.</li>
+  <li>Disable the Save button until all fields are filled (<code>$btnSave.Enabled = …</code> in <code>TextChanged</code>).</li>
+  <li>Add a <strong>Remove</strong> button that deletes the selected list entry from the CSV.</li>
+</ol>
+
+<h2 id="viva">Viva questions</h2>
+<details><summary>Why use a <code>DropDownList</code> ComboBox for Department?</summary><p>The user can only pick from fixed values, so a wrong or misspelt department can never be saved.</p></details>
+<details><summary>Which event updates the preview, and when does it fire?</summary><p><code>TextChanged</code> on the name boxes. It fires every time the text changes, on each key press.</p></details>
+<details><summary>Why do we check for duplicates before saving?</summary><p>So the same person cannot be added twice. Otherwise the bulk-create script would fail or make a second account.</p></details>
+<details><summary>What does <code>$form.AcceptButton = $btnSave</code> do?</summary><p>Pressing Enter anywhere in the form clicks Save.</p></details>
+
+</article>
+</main>
+<script src="../assets/app.js"></script>
+</body>
+</html>
