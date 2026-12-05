@@ -148,6 +148,19 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 32px 0; }
 .pill { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .pill.grey { background: var(--code-bg); color: var(--muted); border: 1px solid var(--border); }
 
+/* download button (practice files zip) */
+.download { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 0 22px; }
+.dl-btn {
+  display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 8px;
+  background: var(--accent); color: #fff; font: 600 14px var(--sans); text-decoration: none;
+  border: 1px solid var(--accent); transition: filter .15s, transform .15s;
+}
+.dl-btn::before { content: "⬇"; font-size: 15px; }
+.dl-btn:hover { filter: brightness(1.1); text-decoration: none; transform: translateY(-1px); }
+:root[data-theme="dark"] .dl-btn { color: #0b1512; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .dl-btn { color: #0b1512; } }
+.download .dl-note { font-size: 13px; color: var(--muted); }
+
 /* ---------- code blocks ---------- */
 pre { margin: 0; }
 .code, .dataset, .output {

@@ -31,6 +31,7 @@ unit6/
 ├── reference/      # cheat sheet, practice files
 ├── datasets/       # new_users.csv, leavers.txt, servers.csv, monitor.json,
 │                   # inventory.xml, app.log, deploy.json, release/
+├── datasets.zip    # all of datasets/ in one download (linked from home + practice files)
 └── assets/         # style.css, app.js (nav, theme, PowerShell/JSON/XML highlighting)
 ```
 
@@ -40,6 +41,14 @@ unit6/
 - Services, registry, CIM monitoring, GUI (Windows Forms), scheduled tasks, local users and remoting need **Windows**, preferably a VM where you are an administrator.
 - Active Directory (topic 18, Lab 9 Part B) needs a lab domain controller (e.g. a Windows Server evaluation VM) and the RSAT ActiveDirectory module.
 - Labs write only to `out/`, `reports/`, `logs/` and `servers/`, never to `datasets/`. Lab objects use a `lab` prefix for easy clean-up.
+
+## Updating the practice files
+
+After changing anything in `datasets/`, rebuild the download zip from the `unit6` folder:
+
+```bash
+rm -f datasets.zip && zip -rX datasets.zip datasets -x '*.DS_Store'
+```
 
 ## Adding a page
 
